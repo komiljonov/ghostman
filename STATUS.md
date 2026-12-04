@@ -14,6 +14,10 @@ Updated 2026-11-26: app `36a3f70` retires path variables (one-time URL sweep int
 variables" on top of `GET /projects/{id}/variable-keys`; app lint, Go + frontend tests
 and `frontend:check` green at that commit.
 
+Updated 2026-12-04: server Tunnels (live webhook forwarding over WebSocket,
+endpoint modes, response snapshots, capture timings). The app side is not
+built yet.
+
 Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 
 ## Implemented
@@ -38,6 +42,8 @@ Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 - Pre/post scripts (accumulating, ≤32768) on folders + requests — server: `20261013090131_scripts.sql`, `internal/api/node_scripts.go`
 - Saved response examples: CRUD, summaries list, 0-based order, 1 MiB base64 body cap, `example_count` on request detail + project list — server: `request_examples` (`20261028092416`), `internal/api/examples.go`
 - Webhook endpoints: ≤20 per project, random 10-char slug, configured response (status/headers/body ≤64 KiB), captures list/get/clear — server: `webhook_endpoints`/`webhook_captures` (`20261013115319`), `internal/api/webhooks.go`
+- Tunnels: endpoint `mode` `static|live`; `GET /webhooks/{id}/tunnel` WebSocket (coder/websocket), one per endpoint (newest replaces, close 4000), 30 s pings + session/access/mode re-check, app ping→pong echo; live captures forwarded as `req` frames and answered with the app's `resp` (15 s deadline, else the configured response as `tunnel_fallback`; bodies over 1 MiB never forwarded); `tunnel_connected` on GET — server: `20261204093012_webhook_tunnels.sql`, `internal/api/tunnel.go`, `capture.go`
+- Capture response snapshot + timings on every capture: `responded_via`, `resp_status/headers/body` (1 MiB kept), `capture_timings` (`total_ms, body_read_ms, tunnel_ms, respond_ms`, app object verbatim); summaries carry `total_ms/tunnel_ms/wait_ms` — server: `RecordWebhookCaptureResponse`, `internal/api/webhooks.go` (`timingChips`)
 - Server meta + health: `GET /api/v1/meta` (hooks domains), `GET /healthz` (DB ping + version), `GET /api/v1/hello` — server: `internal/api/routes.go`, `webhooks.go:128`
 
 ### Editor (app)
@@ -95,6 +101,8 @@ Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 - App `TestMemoryBudget` (`internal/scripting`) failed in the full `task test` run but passes alone — timing/load-sensitive.
 - App skips: `internal/engine/multipart_test.go:196` `t.Skip("large upload")` under `-short`; `internal/codegen/roundtrip_test.go:197` `t.Skipf("%s not available")` when curl/node/python/go is missing.
 - App "for now" notes: `internal/codegen/codegen.go:41` "Options are the per-target choices (curl only for now)"; `internal/importer/openapi.go:391` "Ghostman has no cookies yet"; OAuth etc. imported as Inherit — `internal/importer/mapper.go:515`, `openapi.go:914`.
+- Tunnels are server-only so far: the app has no tunnel client, mode switch or timing chips. Its WebSocket read limit must be raised above ~1.4 MiB (a 1 MiB body as base64) — see README "Tunnels".
+- Tunnel registry is in memory, single-instance only (like the rate limiters); a second instance would answer its captures statically.
 - Server: no TODO/FIXME/"not implemented" in code; the only skip is the `DATABASE_URL`-unset guard (`internal/testdb/testdb.go:101`).
 - Server: sqlc queries never called — `GetAppMeta`, `SetAppMeta` (table `app_meta` has no reader or writer), `GetProjectByID`.
 - Server: stale comment `internal/api/requests.go:21-24` says headers/query_params/body are read-only ("nothing here writes them"); they are writable.

@@ -36,6 +36,12 @@ func (s *statusRecorder) WriteHeader(code int) {
 	}
 }
 
+// Unwrap lets http.ResponseController and the WebSocket upgrade reach the
+// underlying writer (deadlines, Hijack).
+func (s *statusRecorder) Unwrap() http.ResponseWriter {
+	return s.ResponseWriter
+}
+
 func (s *statusRecorder) Write(b []byte) (int, error) {
 	if s.status == 0 {
 		s.status = http.StatusOK

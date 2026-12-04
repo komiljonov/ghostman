@@ -29,7 +29,7 @@ func (q *Queries) CountWebhookEndpointsInProject(ctx context.Context, projectID 
 const createWebhookEndpoint = `-- name: CreateWebhookEndpoint :one
 INSERT INTO webhook_endpoints (project_id, name, slug, domain, created_by)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, project_id, name, slug, domain, resp_status, resp_headers, resp_body, created_by, created_at
+RETURNING id, project_id, name, slug, domain, resp_status, resp_headers, resp_body, created_by, created_at, mode
 `
 
 type CreateWebhookEndpointParams struct {
@@ -60,6 +60,7 @@ func (q *Queries) CreateWebhookEndpoint(ctx context.Context, arg CreateWebhookEn
 		&i.RespBody,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.Mode,
 	)
 	return i, err
 }
@@ -86,7 +87,7 @@ func (q *Queries) DeleteWebhookEndpoint(ctx context.Context, id uuid.UUID) error
 }
 
 const getWebhookCapture = `-- name: GetWebhookCapture :one
-SELECT id, endpoint_id, method, path, query, headers, content_type, body, body_size, body_truncated, source_ip, received_at
+SELECT id, endpoint_id, method, path, query, headers, content_type, body, body_size, body_truncated, source_ip, received_at, responded_via, resp_status, resp_headers, resp_body, resp_body_size, resp_truncated, capture_timings
 FROM webhook_captures
 WHERE id = $1
   AND endpoint_id = $2
@@ -113,12 +114,19 @@ func (q *Queries) GetWebhookCapture(ctx context.Context, arg GetWebhookCapturePa
 		&i.BodyTruncated,
 		&i.SourceIp,
 		&i.ReceivedAt,
+		&i.RespondedVia,
+		&i.RespStatus,
+		&i.RespHeaders,
+		&i.RespBody,
+		&i.RespBodySize,
+		&i.RespTruncated,
+		&i.CaptureTimings,
 	)
 	return i, err
 }
 
 const getWebhookEndpointByID = `-- name: GetWebhookEndpointByID :one
-SELECT id, project_id, name, slug, domain, resp_status, resp_headers, resp_body, created_by, created_at
+SELECT id, project_id, name, slug, domain, resp_status, resp_headers, resp_body, created_by, created_at, mode
 FROM webhook_endpoints
 WHERE id = $1
 `
@@ -137,12 +145,13 @@ func (q *Queries) GetWebhookEndpointByID(ctx context.Context, id uuid.UUID) (Web
 		&i.RespBody,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.Mode,
 	)
 	return i, err
 }
 
 const getWebhookEndpointBySlug = `-- name: GetWebhookEndpointBySlug :one
-SELECT id, project_id, name, slug, domain, resp_status, resp_headers, resp_body, created_by, created_at
+SELECT id, project_id, name, slug, domain, resp_status, resp_headers, resp_body, created_by, created_at, mode
 FROM webhook_endpoints
 WHERE slug = $1
 `
@@ -162,6 +171,7 @@ func (q *Queries) GetWebhookEndpointBySlug(ctx context.Context, slug string) (We
 		&i.RespBody,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.Mode,
 	)
 	return i, err
 }
@@ -207,7 +217,8 @@ func (q *Queries) InsertWebhookCapture(ctx context.Context, arg InsertWebhookCap
 }
 
 const listWebhookCapturesAfter = `-- name: ListWebhookCapturesAfter :many
-SELECT id, method, path, query, content_type, body_size, body_truncated, source_ip, received_at
+SELECT id, method, path, query, content_type, body_size, body_truncated, source_ip, received_at,
+       responded_via, resp_status, capture_timings
 FROM webhook_captures
 WHERE endpoint_id = $1
   AND id > $2
@@ -222,19 +233,23 @@ type ListWebhookCapturesAfterParams struct {
 }
 
 type ListWebhookCapturesAfterRow struct {
-	ID            int64     `json:"id"`
-	Method        string    `json:"method"`
-	Path          string    `json:"path"`
-	Query         string    `json:"query"`
-	ContentType   string    `json:"content_type"`
-	BodySize      int32     `json:"body_size"`
-	BodyTruncated bool      `json:"body_truncated"`
-	SourceIp      string    `json:"source_ip"`
-	ReceivedAt    time.Time `json:"received_at"`
+	ID             int64           `json:"id"`
+	Method         string          `json:"method"`
+	Path           string          `json:"path"`
+	Query          string          `json:"query"`
+	ContentType    string          `json:"content_type"`
+	BodySize       int32           `json:"body_size"`
+	BodyTruncated  bool            `json:"body_truncated"`
+	SourceIp       string          `json:"source_ip"`
+	ReceivedAt     time.Time       `json:"received_at"`
+	RespondedVia   string          `json:"responded_via"`
+	RespStatus     *int32          `json:"resp_status"`
+	CaptureTimings json.RawMessage `json:"capture_timings"`
 }
 
 // The polling cursor: captures newer than @after, oldest first, summary
-// columns only (no headers, no body).
+// columns only (no headers, no bodies); capture_timings is small and carries
+// the timing chips.
 func (q *Queries) ListWebhookCapturesAfter(ctx context.Context, arg ListWebhookCapturesAfterParams) ([]ListWebhookCapturesAfterRow, error) {
 	rows, err := q.db.Query(ctx, listWebhookCapturesAfter, arg.EndpointID, arg.After, arg.MaxRows)
 	if err != nil {
@@ -254,6 +269,9 @@ func (q *Queries) ListWebhookCapturesAfter(ctx context.Context, arg ListWebhookC
 			&i.BodyTruncated,
 			&i.SourceIp,
 			&i.ReceivedAt,
+			&i.RespondedVia,
+			&i.RespStatus,
+			&i.CaptureTimings,
 		); err != nil {
 			return nil, err
 		}
@@ -266,7 +284,7 @@ func (q *Queries) ListWebhookCapturesAfter(ctx context.Context, arg ListWebhookC
 }
 
 const listWebhookEndpointsByProject = `-- name: ListWebhookEndpointsByProject :many
-SELECT id, project_id, name, slug, domain, resp_status, resp_headers, resp_body, created_by, created_at
+SELECT id, project_id, name, slug, domain, resp_status, resp_headers, resp_body, created_by, created_at, mode
 FROM webhook_endpoints
 WHERE project_id = $1
 ORDER BY created_at, id
@@ -292,6 +310,7 @@ func (q *Queries) ListWebhookEndpointsByProject(ctx context.Context, projectID u
 			&i.RespBody,
 			&i.CreatedBy,
 			&i.CreatedAt,
+			&i.Mode,
 		); err != nil {
 			return nil, err
 		}
@@ -328,15 +347,55 @@ func (q *Queries) PruneWebhookCaptures(ctx context.Context, arg PruneWebhookCapt
 	return err
 }
 
+const recordWebhookCaptureResponse = `-- name: RecordWebhookCaptureResponse :exec
+UPDATE webhook_captures
+SET responded_via = $1,
+    resp_status = $2,
+    resp_headers = $3,
+    resp_body = $4,
+    resp_body_size = $5,
+    resp_truncated = $6,
+    capture_timings = $7
+WHERE id = $8
+`
+
+type RecordWebhookCaptureResponseParams struct {
+	RespondedVia   string          `json:"responded_via"`
+	RespStatus     *int32          `json:"resp_status"`
+	RespHeaders    json.RawMessage `json:"resp_headers"`
+	RespBody       []byte          `json:"resp_body"`
+	RespBodySize   int32           `json:"resp_body_size"`
+	RespTruncated  bool            `json:"resp_truncated"`
+	CaptureTimings json.RawMessage `json:"capture_timings"`
+	ID             int64           `json:"id"`
+}
+
+// Written after the response went out. A capture already pruned by a newer
+// one updates nothing.
+func (q *Queries) RecordWebhookCaptureResponse(ctx context.Context, arg RecordWebhookCaptureResponseParams) error {
+	_, err := q.db.Exec(ctx, recordWebhookCaptureResponse,
+		arg.RespondedVia,
+		arg.RespStatus,
+		arg.RespHeaders,
+		arg.RespBody,
+		arg.RespBodySize,
+		arg.RespTruncated,
+		arg.CaptureTimings,
+		arg.ID,
+	)
+	return err
+}
+
 const updateWebhookEndpoint = `-- name: UpdateWebhookEndpoint :one
 UPDATE webhook_endpoints
 SET name = COALESCE($1, name),
     domain = COALESCE($2, domain),
     resp_status = COALESCE($3::int, resp_status),
     resp_headers = COALESCE($4::jsonb, resp_headers),
-    resp_body = COALESCE($5, resp_body)
-WHERE id = $6
-RETURNING id, project_id, name, slug, domain, resp_status, resp_headers, resp_body, created_by, created_at
+    resp_body = COALESCE($5, resp_body),
+    mode = COALESCE($6, mode)
+WHERE id = $7
+RETURNING id, project_id, name, slug, domain, resp_status, resp_headers, resp_body, created_by, created_at, mode
 `
 
 type UpdateWebhookEndpointParams struct {
@@ -345,6 +404,7 @@ type UpdateWebhookEndpointParams struct {
 	RespStatus  *int32          `json:"resp_status"`
 	RespHeaders json.RawMessage `json:"resp_headers"`
 	RespBody    *string         `json:"resp_body"`
+	Mode        *string         `json:"mode"`
 	ID          uuid.UUID       `json:"id"`
 }
 
@@ -356,6 +416,7 @@ func (q *Queries) UpdateWebhookEndpoint(ctx context.Context, arg UpdateWebhookEn
 		arg.RespStatus,
 		arg.RespHeaders,
 		arg.RespBody,
+		arg.Mode,
 		arg.ID,
 	)
 	var i WebhookEndpoint
@@ -370,6 +431,7 @@ func (q *Queries) UpdateWebhookEndpoint(ctx context.Context, arg UpdateWebhookEn
 		&i.RespBody,
 		&i.CreatedBy,
 		&i.CreatedAt,
+		&i.Mode,
 	)
 	return i, err
 }

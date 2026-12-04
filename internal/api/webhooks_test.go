@@ -232,6 +232,7 @@ func TestWebhookAccessMatrix(t *testing.T) {
 			{"list captures", http.MethodGet, "/api/v1/webhooks/" + endpointID + "/captures", "", messageWebhookNotFound},
 			{"get capture", http.MethodGet, "/api/v1/webhooks/" + endpointID + "/captures/" + strconv.FormatInt(captureID, 10), "", messageWebhookNotFound},
 			{"clear captures", http.MethodDelete, "/api/v1/webhooks/" + endpointID + "/captures", "", messageWebhookNotFound},
+			{"tunnel", http.MethodGet, "/api/v1/webhooks/" + endpointID + "/tunnel", "", messageWebhookNotFound},
 		}
 	}
 
