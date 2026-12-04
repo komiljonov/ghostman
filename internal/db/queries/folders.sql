@@ -45,7 +45,9 @@ SET name = COALESCE(sqlc.narg(name), name),
     pre_script = COALESCE(sqlc.narg(pre_script), pre_script),
     post_script = COALESCE(sqlc.narg(post_script), post_script),
     proxy_mode = COALESCE(sqlc.narg(proxy_mode), proxy_mode),
-    proxy_id = CASE WHEN @set_proxy::boolean THEN sqlc.narg(proxy_id)::uuid ELSE proxy_id END
+    proxy_id = CASE WHEN @set_proxy::boolean THEN sqlc.narg(proxy_id)::uuid ELSE proxy_id END,
+    timeout_mode = COALESCE(sqlc.narg(timeout_mode), timeout_mode),
+    timeout_ms = CASE WHEN @set_timeout::boolean THEN sqlc.narg(timeout_ms)::int ELSE timeout_ms END
 WHERE id = @id
 RETURNING *;
 

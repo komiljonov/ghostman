@@ -59,6 +59,7 @@ type requestUpdateRequest struct {
 	PreScript       *string         `json:"pre_script"`
 	PostScript      *string         `json:"post_script"`
 	Proxy           json.RawMessage `json:"proxy"`
+	Timeout         json.RawMessage `json:"timeout"`
 }
 
 type requestMoveRequest struct {
@@ -89,11 +90,12 @@ type requestResponse struct {
 	Auth            nodeAuthResponse `json:"auth"`
 	// ResponseFilter is a jq query the client applies to response bodies;
 	// opaque to the server.
-	ResponseFilter string            `json:"response_filter"`
-	Proxy          nodeProxyResponse `json:"proxy"`
-	SortOrder      int32             `json:"sort_order"`
-	CreatedAt      time.Time         `json:"created_at"`
-	UpdatedAt      time.Time         `json:"updated_at"`
+	ResponseFilter string              `json:"response_filter"`
+	Proxy          nodeProxyResponse   `json:"proxy"`
+	Timeout        nodeTimeoutResponse `json:"timeout"`
+	SortOrder      int32               `json:"sort_order"`
+	CreatedAt      time.Time           `json:"created_at"`
+	UpdatedAt      time.Time           `json:"updated_at"`
 }
 
 // requestListItem is one entry of the project's request list: the request plus
@@ -146,6 +148,7 @@ func newRequestResponse(request db.Request) requestResponse {
 		Auth:            authFromRequest(request),
 		ResponseFilter:  request.ResponseFilter,
 		Proxy:           newNodeProxyResponse(request.ProxyMode, request.ProxyID),
+		Timeout:         newNodeTimeoutResponse(request.TimeoutMode, request.TimeoutMs),
 		SortOrder:       request.SortOrder,
 		CreatedAt:       request.CreatedAt,
 		UpdatedAt:       request.UpdatedAt,
@@ -254,6 +257,7 @@ func (a *api) handleListRequests(w http.ResponseWriter, r *http.Request) {
 				Auth:            authFromRequestRow(row),
 				ResponseFilter:  row.ResponseFilter,
 				Proxy:           newNodeProxyResponse(row.ProxyMode, row.ProxyID),
+				Timeout:         newNodeTimeoutResponse(row.TimeoutMode, row.TimeoutMs),
 				SortOrder:       row.SortOrder,
 				CreatedAt:       row.CreatedAt,
 				UpdatedAt:       row.UpdatedAt,
@@ -371,11 +375,18 @@ func (a *api) handleUpdateRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	params.ProxyMode, params.SetProxy, params.ProxyID = proxy.values()
 
+	timeout, err := parseTimeoutPatch(req.Timeout)
+	if err != nil {
+		a.writeError(w, r, http.StatusBadRequest, codeBadRequest, err.Error())
+		return
+	}
+	params.TimeoutMode, params.SetTimeout, params.TimeoutMs = timeout.values()
+
 	if req.Name == nil && req.Method == nil && req.URL == nil && req.FollowRedirects == nil && auth == nil &&
-		req.ResponseFilter == nil && req.PreScript == nil && req.PostScript == nil && proxy == nil &&
+		req.ResponseFilter == nil && req.PreScript == nil && req.PostScript == nil && proxy == nil && timeout == nil &&
 		params.Headers == nil && params.QueryParams == nil && params.Body == nil {
 		a.writeError(w, r, http.StatusBadRequest, codeBadRequest,
-			"provide at least one of name, method, url, headers, query_params, body, follow_redirects, auth, response_filter, pre_script, post_script or proxy")
+			"provide at least one of name, method, url, headers, query_params, body, follow_redirects, auth, response_filter, pre_script, post_script, proxy or timeout")
 		return
 	}
 

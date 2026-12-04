@@ -106,6 +106,11 @@ follow_redirects is the first; auth, proxy etc. follow the same pattern:
   Deleting a proxy SETs proxy_id NULL and leaves proxy_mode 'proxy' — the
   client resolves that as 'inherit'. Proxy passwords are client-local, never
   stored (like secret values): there is no column or field for one.
+- Timeout: one object {mode, timeout_ms} over timeout_mode + timeout_ms
+  columns. Modes inherit | global | custom; timeout_ms (1000..600000) is
+  required for custom and NULL otherwise — a number with another mode is a
+  400, and CHECK <table>_timeout_ms_custom backstops it. Validated by
+  parseTimeoutPatch (node_timeout.go).
 - NOT this pattern: pre_script / post_script on folders and requests ACCUMULATE
   (outer folder → … → request, all run) instead of inherit/override, so they
   have no 'inherit' value and are plain text (≤ 32768 chars, validateScript).

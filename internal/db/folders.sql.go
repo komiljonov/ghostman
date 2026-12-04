@@ -45,7 +45,7 @@ VALUES (
           AND siblings.parent_id IS NOT DISTINCT FROM $2
     )
 )
-RETURNING id, project_id, parent_id, name, sort_order, created_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix
+RETURNING id, project_id, parent_id, name, sort_order, created_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix, timeout_mode, timeout_ms
 `
 
 type CreateFolderParams struct {
@@ -87,6 +87,8 @@ func (q *Queries) CreateFolder(ctx context.Context, arg CreateFolderParams) (Fol
 		&i.AuthJwtAddTo,
 		&i.AuthJwtName,
 		&i.AuthJwtPrefix,
+		&i.TimeoutMode,
+		&i.TimeoutMs,
 	)
 	return i, err
 }
@@ -103,7 +105,7 @@ func (q *Queries) DeleteFolder(ctx context.Context, id uuid.UUID) error {
 }
 
 const getFolderByID = `-- name: GetFolderByID :one
-SELECT id, project_id, parent_id, name, sort_order, created_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix
+SELECT id, project_id, parent_id, name, sort_order, created_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix, timeout_mode, timeout_ms
 FROM folders
 WHERE id = $1
 `
@@ -137,6 +139,8 @@ func (q *Queries) GetFolderByID(ctx context.Context, id uuid.UUID) (Folder, erro
 		&i.AuthJwtAddTo,
 		&i.AuthJwtName,
 		&i.AuthJwtPrefix,
+		&i.TimeoutMode,
+		&i.TimeoutMs,
 	)
 	return i, err
 }
@@ -175,7 +179,7 @@ func (q *Queries) IsDescendant(ctx context.Context, arg IsDescendantParams) (boo
 }
 
 const listFoldersByProject = `-- name: ListFoldersByProject :many
-SELECT id, project_id, parent_id, name, sort_order, created_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix
+SELECT id, project_id, parent_id, name, sort_order, created_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix, timeout_mode, timeout_ms
 FROM folders
 WHERE project_id = $1
 ORDER BY parent_id NULLS FIRST, sort_order, created_at
@@ -217,6 +221,8 @@ func (q *Queries) ListFoldersByProject(ctx context.Context, projectID uuid.UUID)
 			&i.AuthJwtAddTo,
 			&i.AuthJwtName,
 			&i.AuthJwtPrefix,
+			&i.TimeoutMode,
+			&i.TimeoutMs,
 		); err != nil {
 			return nil, err
 		}
@@ -284,9 +290,11 @@ SET name = COALESCE($1, name),
     pre_script = COALESCE($17, pre_script),
     post_script = COALESCE($18, post_script),
     proxy_mode = COALESCE($19, proxy_mode),
-    proxy_id = CASE WHEN $20::boolean THEN $21::uuid ELSE proxy_id END
-WHERE id = $22
-RETURNING id, project_id, parent_id, name, sort_order, created_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix
+    proxy_id = CASE WHEN $20::boolean THEN $21::uuid ELSE proxy_id END,
+    timeout_mode = COALESCE($22, timeout_mode),
+    timeout_ms = CASE WHEN $23::boolean THEN $24::int ELSE timeout_ms END
+WHERE id = $25
+RETURNING id, project_id, parent_id, name, sort_order, created_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix, timeout_mode, timeout_ms
 `
 
 type UpdateFolderParams struct {
@@ -311,6 +319,9 @@ type UpdateFolderParams struct {
 	ProxyMode           *string    `json:"proxy_mode"`
 	SetProxy            bool       `json:"set_proxy"`
 	ProxyID             *uuid.UUID `json:"proxy_id"`
+	TimeoutMode         *string    `json:"timeout_mode"`
+	SetTimeout          bool       `json:"set_timeout"`
+	TimeoutMs           *int32     `json:"timeout_ms"`
 	ID                  uuid.UUID  `json:"id"`
 }
 
@@ -339,6 +350,9 @@ func (q *Queries) UpdateFolder(ctx context.Context, arg UpdateFolderParams) (Fol
 		arg.ProxyMode,
 		arg.SetProxy,
 		arg.ProxyID,
+		arg.TimeoutMode,
+		arg.SetTimeout,
+		arg.TimeoutMs,
 		arg.ID,
 	)
 	var i Folder
@@ -368,6 +382,8 @@ func (q *Queries) UpdateFolder(ctx context.Context, arg UpdateFolderParams) (Fol
 		&i.AuthJwtAddTo,
 		&i.AuthJwtName,
 		&i.AuthJwtPrefix,
+		&i.TimeoutMode,
+		&i.TimeoutMs,
 	)
 	return i, err
 }
@@ -386,7 +402,7 @@ SET parent_id = $1,
         )
     )
 WHERE folders.id = $3
-RETURNING id, project_id, parent_id, name, sort_order, created_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix
+RETURNING id, project_id, parent_id, name, sort_order, created_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix, timeout_mode, timeout_ms
 `
 
 type UpdateFolderParentParams struct {
@@ -427,6 +443,8 @@ func (q *Queries) UpdateFolderParent(ctx context.Context, arg UpdateFolderParent
 		&i.AuthJwtAddTo,
 		&i.AuthJwtName,
 		&i.AuthJwtPrefix,
+		&i.TimeoutMode,
+		&i.TimeoutMs,
 	)
 	return i, err
 }

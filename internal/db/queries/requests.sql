@@ -56,6 +56,8 @@ SET name = COALESCE(sqlc.narg(name), name),
     post_script = COALESCE(sqlc.narg(post_script), post_script),
     proxy_mode = COALESCE(sqlc.narg(proxy_mode), proxy_mode),
     proxy_id = CASE WHEN @set_proxy::boolean THEN sqlc.narg(proxy_id)::uuid ELSE proxy_id END,
+    timeout_mode = COALESCE(sqlc.narg(timeout_mode), timeout_mode),
+    timeout_ms = CASE WHEN @set_timeout::boolean THEN sqlc.narg(timeout_ms)::int ELSE timeout_ms END,
     updated_at = now()
 WHERE id = @id
 RETURNING *;
@@ -74,7 +76,7 @@ SELECT id, project_id, folder_id, name, method, url, follow_redirects,
        auth_api_key_name, auth_api_key_value, auth_api_key_in,
        auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload,
        auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix,
-       response_filter, proxy_mode, proxy_id,
+       response_filter, proxy_mode, proxy_id, timeout_mode, timeout_ms,
        sort_order, created_at, updated_at,
        (
            SELECT count(*)

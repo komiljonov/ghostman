@@ -49,7 +49,7 @@ VALUES (
           AND siblings.folder_id IS NOT DISTINCT FROM $2
     )
 )
-RETURNING id, project_id, folder_id, name, method, url, headers, query_params, body, sort_order, created_at, updated_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, response_filter, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix
+RETURNING id, project_id, folder_id, name, method, url, headers, query_params, body, sort_order, created_at, updated_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, response_filter, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix, timeout_mode, timeout_ms
 `
 
 type CreateRequestParams struct {
@@ -106,6 +106,8 @@ func (q *Queries) CreateRequest(ctx context.Context, arg CreateRequestParams) (R
 		&i.AuthJwtAddTo,
 		&i.AuthJwtName,
 		&i.AuthJwtPrefix,
+		&i.TimeoutMode,
+		&i.TimeoutMs,
 	)
 	return i, err
 }
@@ -121,7 +123,7 @@ func (q *Queries) DeleteRequest(ctx context.Context, id uuid.UUID) error {
 }
 
 const getRequestByID = `-- name: GetRequestByID :one
-SELECT id, project_id, folder_id, name, method, url, headers, query_params, body, sort_order, created_at, updated_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, response_filter, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix
+SELECT id, project_id, folder_id, name, method, url, headers, query_params, body, sort_order, created_at, updated_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, response_filter, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix, timeout_mode, timeout_ms
 FROM requests
 WHERE id = $1
 `
@@ -162,6 +164,8 @@ func (q *Queries) GetRequestByID(ctx context.Context, id uuid.UUID) (Request, er
 		&i.AuthJwtAddTo,
 		&i.AuthJwtName,
 		&i.AuthJwtPrefix,
+		&i.TimeoutMode,
+		&i.TimeoutMs,
 	)
 	return i, err
 }
@@ -172,7 +176,7 @@ SELECT id, project_id, folder_id, name, method, url, follow_redirects,
        auth_api_key_name, auth_api_key_value, auth_api_key_in,
        auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload,
        auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix,
-       response_filter, proxy_mode, proxy_id,
+       response_filter, proxy_mode, proxy_id, timeout_mode, timeout_ms,
        sort_order, created_at, updated_at,
        (
            SELECT count(*)
@@ -209,6 +213,8 @@ type ListRequestsByProjectRow struct {
 	ResponseFilter      string     `json:"response_filter"`
 	ProxyMode           string     `json:"proxy_mode"`
 	ProxyID             *uuid.UUID `json:"proxy_id"`
+	TimeoutMode         string     `json:"timeout_mode"`
+	TimeoutMs           *int32     `json:"timeout_ms"`
 	SortOrder           int32      `json:"sort_order"`
 	CreatedAt           time.Time  `json:"created_at"`
 	UpdatedAt           time.Time  `json:"updated_at"`
@@ -253,6 +259,8 @@ func (q *Queries) ListRequestsByProject(ctx context.Context, projectID uuid.UUID
 			&i.ResponseFilter,
 			&i.ProxyMode,
 			&i.ProxyID,
+			&i.TimeoutMode,
+			&i.TimeoutMs,
 			&i.SortOrder,
 			&i.CreatedAt,
 			&i.UpdatedAt,
@@ -331,9 +339,11 @@ SET name = COALESCE($1, name),
     post_script = COALESCE($24, post_script),
     proxy_mode = COALESCE($25, proxy_mode),
     proxy_id = CASE WHEN $26::boolean THEN $27::uuid ELSE proxy_id END,
+    timeout_mode = COALESCE($28, timeout_mode),
+    timeout_ms = CASE WHEN $29::boolean THEN $30::int ELSE timeout_ms END,
     updated_at = now()
-WHERE id = $28
-RETURNING id, project_id, folder_id, name, method, url, headers, query_params, body, sort_order, created_at, updated_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, response_filter, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix
+WHERE id = $31
+RETURNING id, project_id, folder_id, name, method, url, headers, query_params, body, sort_order, created_at, updated_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, response_filter, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix, timeout_mode, timeout_ms
 `
 
 type UpdateRequestParams struct {
@@ -364,6 +374,9 @@ type UpdateRequestParams struct {
 	ProxyMode           *string         `json:"proxy_mode"`
 	SetProxy            bool            `json:"set_proxy"`
 	ProxyID             *uuid.UUID      `json:"proxy_id"`
+	TimeoutMode         *string         `json:"timeout_mode"`
+	SetTimeout          bool            `json:"set_timeout"`
+	TimeoutMs           *int32          `json:"timeout_ms"`
 	ID                  uuid.UUID       `json:"id"`
 }
 
@@ -400,6 +413,9 @@ func (q *Queries) UpdateRequest(ctx context.Context, arg UpdateRequestParams) (R
 		arg.ProxyMode,
 		arg.SetProxy,
 		arg.ProxyID,
+		arg.TimeoutMode,
+		arg.SetTimeout,
+		arg.TimeoutMs,
 		arg.ID,
 	)
 	var i Request
@@ -436,6 +452,8 @@ func (q *Queries) UpdateRequest(ctx context.Context, arg UpdateRequestParams) (R
 		&i.AuthJwtAddTo,
 		&i.AuthJwtName,
 		&i.AuthJwtPrefix,
+		&i.TimeoutMode,
+		&i.TimeoutMs,
 	)
 	return i, err
 }
@@ -455,7 +473,7 @@ SET folder_id = $1,
     ),
     updated_at = now()
 WHERE requests.id = $3
-RETURNING id, project_id, folder_id, name, method, url, headers, query_params, body, sort_order, created_at, updated_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, response_filter, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix
+RETURNING id, project_id, folder_id, name, method, url, headers, query_params, body, sort_order, created_at, updated_at, follow_redirects, auth_type, auth_bearer_token, auth_basic_username, auth_basic_password, auth_api_key_name, auth_api_key_value, auth_api_key_in, response_filter, pre_script, post_script, proxy_mode, proxy_id, auth_jwt_algorithm, auth_jwt_secret, auth_jwt_secret_base64, auth_jwt_payload, auth_jwt_add_to, auth_jwt_name, auth_jwt_prefix, timeout_mode, timeout_ms
 `
 
 type UpdateRequestFolderParams struct {
@@ -503,6 +521,8 @@ func (q *Queries) UpdateRequestFolder(ctx context.Context, arg UpdateRequestFold
 		&i.AuthJwtAddTo,
 		&i.AuthJwtName,
 		&i.AuthJwtPrefix,
+		&i.TimeoutMode,
+		&i.TimeoutMs,
 	)
 	return i, err
 }
