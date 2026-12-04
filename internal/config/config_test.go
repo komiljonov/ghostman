@@ -10,7 +10,7 @@ import (
 const testDatabaseURL = "postgres://user:pass@localhost:5432/ghostman?sslmode=disable"
 
 // configVars is every variable Load reads.
-var configVars = []string{"DATABASE_URL", "ENV", "PORT", "LOG_LEVEL", "HOOKS_DOMAINS"}
+var configVars = []string{"DATABASE_URL", "ENV", "PORT", "LOG_LEVEL", "HOOKS_DOMAINS", "RELEASES_DIR", "RELEASE_TOKEN"}
 
 // clearEnv removes the config variables for the duration of the test, so the
 // results do not depend on the caller's environment. `task test` loads .env, so
@@ -109,6 +109,11 @@ func TestLoadInvalid(t *testing.T) {
 			env:     map[string]string{"DATABASE_URL": testDatabaseURL, "LOG_LEVEL": "verbose"},
 			wantErr: "invalid LOG_LEVEL",
 		},
+		{
+			name:    "short release token",
+			env:     map[string]string{"DATABASE_URL": testDatabaseURL, "RELEASE_TOKEN": "short"},
+			wantErr: "RELEASE_TOKEN is too short",
+		},
 	}
 
 	for _, tt := range tests {
@@ -167,5 +172,33 @@ func TestLoadHooksDomains(t *testing.T) {
 				t.Errorf("HooksDomains = %q, want %q", cfg.HooksDomains, tt.want)
 			}
 		})
+	}
+}
+
+func TestLoadReleases(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("DATABASE_URL", testDatabaseURL)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ReleasesEnabled() {
+		t.Error("releases enabled with nothing configured")
+	}
+
+	token := strings.Repeat("k", 32)
+	t.Setenv("RELEASES_DIR", " /srv/releases ")
+	t.Setenv("RELEASE_TOKEN", token)
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.ReleasesEnabled() || cfg.ReleasesDir != "/srv/releases" || cfg.ReleaseToken != token {
+		t.Errorf("cfg = %q / token set %v, want enabled with the trimmed dir", cfg.ReleasesDir, cfg.ReleaseToken == token)
+	}
+	// The secret does not linger in the environment.
+	if _, set := os.LookupEnv("RELEASE_TOKEN"); set {
+		t.Error("RELEASE_TOKEN is still in the environment after Load")
 	}
 }

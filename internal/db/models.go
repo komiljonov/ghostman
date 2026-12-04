@@ -18,6 +18,24 @@ type AppMeta struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+type AppRelease struct {
+	ID          uuid.UUID `json:"id"`
+	Version     string    `json:"version"`
+	Notes       string    `json:"notes"`
+	PublishedAt time.Time `json:"published_at"`
+	Yanked      bool      `json:"yanked"`
+}
+
+type AppReleaseAsset struct {
+	ReleaseID uuid.UUID `json:"release_id"`
+	Os        string    `json:"os"`
+	Arch      string    `json:"arch"`
+	Filename  string    `json:"filename"`
+	Size      int64     `json:"size"`
+	Sha256    string    `json:"sha256"`
+	Signature string    `json:"signature"`
+}
+
 type Environment struct {
 	ID        uuid.UUID `json:"id"`
 	ProjectID uuid.UUID `json:"project_id"`

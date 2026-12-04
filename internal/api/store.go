@@ -23,6 +23,18 @@ type Store interface {
 	ProxyStore
 	ExampleStore
 	VariableKeyStore
+	ReleaseStore
+}
+
+// ReleaseStore covers app releases. PublishAppRelease is transactional.
+type ReleaseStore interface {
+	PublishAppRelease(ctx context.Context, arg db.PublishAppReleaseParams, place func() error) (db.AppRelease, bool, error)
+	ListAppReleases(ctx context.Context) ([]db.AppRelease, error)
+	ListAppReleaseAssets(ctx context.Context) ([]db.AppReleaseAsset, error)
+	ListAppReleaseAssetsByRelease(ctx context.Context, releaseID uuid.UUID) ([]db.AppReleaseAsset, error)
+	GetLatestAppRelease(ctx context.Context, arg db.GetLatestAppReleaseParams) (db.AppRelease, error)
+	GetAppReleaseAssetForDownload(ctx context.Context, arg db.GetAppReleaseAssetForDownloadParams) (db.GetAppReleaseAssetForDownloadRow, error)
+	YankAppRelease(ctx context.Context, version string) (int64, error)
 }
 
 // AuthStore covers registration, login and session lookup.

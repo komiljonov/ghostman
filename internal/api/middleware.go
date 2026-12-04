@@ -57,6 +57,13 @@ func (s *statusRecorder) Write(b []byte) (int, error) {
 // readJSON turns that into the same 413.
 func (a *api) limitRequestBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The release upload streams up to 300 MiB and caps itself, after
+		// its token check.
+		if r.Method == http.MethodPost && r.URL.Path == releaseUploadPath {
+			next.ServeHTTP(w, r)
+			return
+		}
+
 		if r.ContentLength > maxRequestBody {
 			a.writeError(w, r, http.StatusRequestEntityTooLarge, codeTooLarge,
 				bodyTooLargeError{limit: maxRequestBody}.Error())
