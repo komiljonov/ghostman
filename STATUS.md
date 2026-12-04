@@ -35,6 +35,12 @@ Updated 2026-12-04: app `8fe0eaf` adds versioning, release tooling and in-app up
 throwaway keypair (publish --ci / --local, add-only re-run, popup → update → restart,
 tampered byte refused, skip, yank); app lint, Go + frontend tests and `frontend:check` green.
 
+Updated 2026-12-04: app `0e1e146` adds the GitHub Actions release pipeline (build matrix
+windows-latest + ubuntu-22.04/WebKitGTK 4.1 → one publish job, workflow_dispatch re-run,
+job summary) and commits the production release public key. First real run (tag `v1.0.0`):
+both builds green, publish **blocked by production nginx** (see Partial / flagged). Tag
+`v1.0.0` is pushed; nothing is published yet (`GET /releases` = `[]`).
+
 Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 
 ## Implemented
@@ -121,7 +127,8 @@ Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 - App `TestMemoryBudget` (`internal/scripting`) failed in the full `task test` run but passes alone — timing/load-sensitive.
 - App skips: `internal/engine/multipart_test.go:196` `t.Skip("large upload")` under `-short`; `internal/codegen/roundtrip_test.go:197` `t.Skipf("%s not available")` when curl/node/python/go is missing.
 - App "for now" notes: `internal/codegen/codegen.go:41` "Options are the per-target choices (curl only for now)"; `internal/importer/openapi.go:391` "Ghostman has no cookies yet"; OAuth etc. imported as Inherit — `internal/importer/mapper.go:515`, `openapi.go:914`.
-- App updates (app `8fe0eaf`): checks `/releases/latest` at startup + every 6 h, sha256 + ed25519 verified, selfupdate swap keeping `<exe>.old`; publishing via `cmd/release` (one add-only multipart call). Not live yet: the production ed25519 public key is still empty in `internal/updater/pubkey.go` (no update is offered until the owner runs `cmd/release-keygen`), the GitHub secrets `GHOSTMAN_SIGNING_KEY` / `GHOSTMAN_RELEASE_TOKEN` are unset, and the release workflow has never run on GitHub. Production needs RELEASES_DIR/RELEASE_TOKEN set and nginx `client_max_body_size 300m` on the API host, or publishing is 409 / 413.
+- App updates: checks `/releases/latest` at startup + every 6 h, sha256 + ed25519 verified, selfupdate swap keeping `<exe>.old`; publishing via `cmd/release` from the GitHub Actions release workflow (one add-only multipart call). Production public key committed (app `02d95cb`); repo secrets `GHOSTMAN_SIGNING_KEY` / `GHOSTMAN_RELEASE_TOKEN` and variable `UPDATE_URL` set.
+- **Blocker (prod nginx, 2026-12-04):** `/api/v1/admin/releases*` (a prefix: even `/admin/releasesX`) is answered by a DIFFERENT backend — `{"detail":"authentication required"}` + `Vary: Cookie` (Django-style), while `/api/v1/admin/x` and everything else reach the Ghostman server (`{"error":…}`). The 45 MB CI upload got nginx `502 Bad Gateway`. Fix: proxy `/api/v1/admin/releases` to the Ghostman server with `client_max_body_size 300m;` and `proxy_request_buffering off;`, then re-run the failed publish job of the `v1.0.0` run.
 - Tunnel client (app `7dcb93c`): one WebSocket per live, non-paused endpoint with a local target (all at once, independent of the UI), backoff 1 s → 30 s + wake retry, read limit 16 MiB; frames replayed via the engine (10 s); 502 with the reason on a local failure, or no frame (fallback) — app: `internal/tunnel/`, `tunnels.go`, `webhook_tunnel` (00015). Known gap: "fallback on local failure" sends no frame, so the sender waits for the server's 15 s deadline (an explicit fallback frame would answer at once). Not yet verified against the deployed server over wss.
 - Tunnel registry is in memory, single-instance only (like the rate limiters); a second instance would answer its captures statically.
 - Server: no TODO/FIXME/"not implemented" in code; the only skip is the `DATABASE_URL`-unset guard (`internal/testdb/testdb.go:101`).
