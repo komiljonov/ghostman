@@ -18,6 +18,10 @@ Updated 2026-12-04: server Tunnels (live webhook forwarding over WebSocket,
 endpoint modes, response snapshots, capture timings). The app side is not
 built yet.
 
+Updated 2026-12-04: app `c6c76f3` applies the Ghostman brand (palette tokens, mark,
+wordmark, bundled Space Grotesk 600, new app icon); app lint, Go + frontend tests and
+`frontend:check` green at that commit.
+
 Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 
 ## Implemented
@@ -47,6 +51,8 @@ Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 - Server meta + health: `GET /api/v1/meta` (hooks domains), `GET /healthz` (DB ping + version), `GET /api/v1/hello` — server: `internal/api/routes.go`, `webhooks.go:128`
 
 ### Editor (app)
+
+- Brand: palette in `tokens.css` only (dark Ink/Night/Ghost/Mist + Spectral accent; light Ghost/white/Ink + Spectral Deep), text pairs ≥ 4.5:1; mark `GHOST_MARK_PATH` + `BrandMark.tsx` in the top bar (with the lowercase wordmark), auth screens and empty states; Space Grotesk 600 bundled locally (`@fontsource/space-grotesk`, no network); app icon `build/appicon.png`, `build/windows/icon.ico` (16–256 px) — app: `frontend/src/tokens.css`, `frontend/src/components/BrandMark.tsx`
 
 - Tab kinds `request | env | env_list | history | webhook | proxy` (no folder tab; folder settings are a modal) — app: `frontend/src/tabModel.ts:4`, `FolderSettingsModal.tsx`
 - Request sub-tabs Params, Headers, Body, Auth, Scripts, Settings (follow redirects, proxy), History, Examples — app: `frontend/src/components/RequestEditor.tsx:96-103`
