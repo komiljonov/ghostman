@@ -41,6 +41,9 @@ job summary) and commits the production release public key. First real run (tag 
 both builds green, publish **blocked by production nginx** (see Partial / flagged). Tag
 `v1.0.0` is pushed; nothing is published yet (`GET /releases` = `[]`).
 
+Updated 2026-12-04: server cascading timeout setting `{mode: inherit|global|custom,
+timeout_ms}` on folders + requests. The app does not read or send it yet.
+
 Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 
 ## Implemented
@@ -60,6 +63,7 @@ Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 - Path params retired: `requests.path_params` added (`20261126132415`) and dropped (`20261126150353`); PATCH with `path_params` is now a 400 unknown field — server: `internal/db/migrations/20261126150353_drop_request_path_params.sql`
 - Cascading `follow_redirects` (`inherit|global|on|off`) on folders + requests — server: `20261007061918_follow_redirects.sql`, `internal/api/node_settings.go`
 - Cascading auth on folders + requests: `inherit|none|bearer|basic|api_key|jwt` (jwt = template HS256/384/512, client signs) — server: `20261007081844_auth_config.sql`, `20261027054206_auth_jwt.sql`, `internal/api/node_auth.go`
+- Cascading timeout setting `{mode: inherit|global|custom, timeout_ms 1000..600000}` on folders + requests; value NULL unless custom (CHECK `<table>_timeout_ms_custom`); in both lists + `GET /requests/{id}` — server: `20261204150000_node_timeout.sql`, `internal/api/node_timeout.go`. App: not wired yet (no resolver, no UI).
 - Cascading proxy setting `{mode: inherit|global|none|proxy, proxy_id}` + per-project proxy objects (`http|https|socks5`, no password column) — server: `proxies` (`20261023054104`), `/projects/{id}/proxies`, `/proxies/{id}`, `PUT /proxies/order`
 - Response filter (jq text, opaque, ≤2048) on requests — server: `20261008110019_response_filter.sql`
 - Pre/post scripts (accumulating, ≤32768) on folders + requests — server: `20261013090131_scripts.sql`, `internal/api/node_scripts.go`

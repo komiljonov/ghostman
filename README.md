@@ -110,7 +110,7 @@ alias for `Invoke-WebRequest`, which takes different flags.
 | PUT    | `/api/v1/teams/{team_id}/members/{user_id}/access` | bearer | Team owner only. `{all_projects, project_ids}`. |
 | POST   | `/api/v1/projects/{project_id}/folders` | bearer | Project access. `{name, parent_id?}` → `201`; appended after its siblings. `400` if the parent is not in this project. |
 | GET    | `/api/v1/projects/{project_id}/folders` | bearer | Project access. Every folder as a flat list `[{id, parent_id, name, sort_order, created_at}]`. |
-| PATCH  | `/api/v1/folders/{id}`   | bearer | Project access. `{name?, follow_redirects?, auth?, pre_script?, post_script?, proxy?}` → `200`; partial update. |
+| PATCH  | `/api/v1/folders/{id}`   | bearer | Project access. `{name?, follow_redirects?, auth?, pre_script?, post_script?, proxy?, timeout?}` → `200`; partial update. |
 | POST   | `/api/v1/folders/{id}/move` | bearer | Project access. `{parent_id, sort_order?}` → `200`; `parent_id: null` is the root. `400` on a cycle or another project's parent. |
 | PUT    | `/api/v1/folders/order`  | bearer | Project access. `{project_id, parent_id, folder_ids}`; `folder_ids` must be exactly that parent's children. `204`. |
 | DELETE | `/api/v1/folders/{id}`   | bearer | Project access. `204`; the whole subtree goes with it. |
@@ -134,7 +134,7 @@ alias for `Invoke-WebRequest`, which takes different flags.
 | GET    | `/api/v1/projects/{project_id}/requests` | bearer | Project access. Every request of the project as a flat list, without headers, query params or body, each with its `example_count`. |
 | GET    | `/api/v1/projects/{project_id}/variable-keys` | bearer | Project access. `{keys}`: the distinct `{{var}}` keys the project's requests and folders use, sorted. |
 | GET    | `/api/v1/requests/{id}`  | bearer | Project access. The full request, including `headers`, `query_params` and `body`, plus `example_count`. |
-| PATCH  | `/api/v1/requests/{id}`  | bearer | Project access. `{name?, method?, url?, headers?, query_params?, body?, follow_redirects?, auth?, response_filter?, pre_script?, post_script?, proxy?}` → `200` with the full request; partial update, and a present `headers`, `query_params` or `body` replaces that value whole. |
+| PATCH  | `/api/v1/requests/{id}`  | bearer | Project access. `{name?, method?, url?, headers?, query_params?, body?, follow_redirects?, auth?, response_filter?, pre_script?, post_script?, proxy?, timeout?}` → `200` with the full request; partial update, and a present `headers`, `query_params` or `body` replaces that value whole. |
 | POST   | `/api/v1/requests/{id}/move` | bearer | Project access. `{folder_id, sort_order?}` → `200`; `folder_id: null` is the root. |
 | PUT    | `/api/v1/requests/order` | bearer | Project access. `{project_id, folder_id, request_ids}`; must be exactly the requests in that folder. `204`. |
 | DELETE | `/api/v1/requests/{id}`  | bearer | Project access. `204`; its saved examples go with it. |
@@ -440,6 +440,28 @@ is a `400`. It is returned in the folder list, the request list and
 Deleting a proxy does **not** rewrite the nodes that use it: they keep
 `mode: "proxy"` with `proxy_id: null`, and the client resolves such a node as
 `inherit`. Choosing another proxy, or another mode, is left to the user.
+
+### Timeout
+
+The request timeout is the fourth cascading setting, `timeout`, on folders and
+requests:
+
+```json
+{ "mode": "custom", "timeout_ms": 30000 }
+```
+
+| `mode`    | Meaning                                                                 |
+| --------- | ----------------------------------------------------------------------- |
+| `inherit` | Use the parent folder's setting, up the chain to the client's global default. The default. |
+| `global`  | Skip all ancestors and use the client's global default.                 |
+| `custom`  | Use `timeout_ms`, an integer from `1000` to `600000` (1 s to 10 min).   |
+
+Set it with `PATCH /folders/{id}` or `PATCH /requests/{id}`; `mode` is required
+whenever the object is sent. `timeout_ms` is required with `custom` and must be
+null or absent with the other modes — switching away from `custom` nulls the
+stored value. It is returned in the folder list, the request list and
+`GET /requests/{id}`. The database enforces the same rule (CHECKs
+`<table>_timeout_mode`, `<table>_timeout_ms`, `<table>_timeout_ms_custom`).
 
 ## Webhook capture
 

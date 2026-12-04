@@ -50,3 +50,19 @@ var (
 	JWTAlgorithms = []string{"HS256", "HS384", "HS512"}
 	JWTPlacements = []string{"header", "query"}
 )
+
+// Timeout modes and bounds. They mirror the <table>_timeout_mode,
+// <table>_timeout_ms and <table>_timeout_ms_custom CHECK constraints.
+const (
+	TimeoutInherit = "inherit"
+	TimeoutGlobal  = "global"
+	TimeoutCustom  = "custom"
+
+	// MinTimeoutMs and MaxTimeoutMs bound a custom timeout: 1 s to 10 min.
+	MinTimeoutMs = 1000
+	MaxTimeoutMs = 600000
+)
+
+// TimeoutModes lists every timeout mode, in the order error messages name
+// them.
+var TimeoutModes = []string{TimeoutInherit, TimeoutGlobal, TimeoutCustom}

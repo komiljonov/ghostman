@@ -40,6 +40,7 @@ type folderUpdateRequest struct {
 	PreScript       *string         `json:"pre_script"`
 	PostScript      *string         `json:"post_script"`
 	Proxy           json.RawMessage `json:"proxy"`
+	Timeout         json.RawMessage `json:"timeout"`
 }
 
 type folderMoveRequest struct {
@@ -58,32 +59,34 @@ type folderOrderRequest struct {
 // folderResponse is the full shape, used wherever a single folder is the
 // subject of the request. parent_id is null at the project root.
 type folderResponse struct {
-	ID              string            `json:"id"`
-	ProjectID       string            `json:"project_id"`
-	ParentID        *string           `json:"parent_id"`
-	Name            string            `json:"name"`
-	FollowRedirects string            `json:"follow_redirects"`
-	Auth            nodeAuthResponse  `json:"auth"`
-	PreScript       string            `json:"pre_script"`
-	PostScript      string            `json:"post_script"`
-	Proxy           nodeProxyResponse `json:"proxy"`
-	SortOrder       int32             `json:"sort_order"`
-	CreatedAt       time.Time         `json:"created_at"`
+	ID              string              `json:"id"`
+	ProjectID       string              `json:"project_id"`
+	ParentID        *string             `json:"parent_id"`
+	Name            string              `json:"name"`
+	FollowRedirects string              `json:"follow_redirects"`
+	Auth            nodeAuthResponse    `json:"auth"`
+	PreScript       string              `json:"pre_script"`
+	PostScript      string              `json:"post_script"`
+	Proxy           nodeProxyResponse   `json:"proxy"`
+	Timeout         nodeTimeoutResponse `json:"timeout"`
+	SortOrder       int32               `json:"sort_order"`
+	CreatedAt       time.Time           `json:"created_at"`
 }
 
 // folderSummaryResponse is one entry of a project's flat folder list. The
 // project is implied by the request path, so it is not repeated.
 type folderSummaryResponse struct {
-	ID              string            `json:"id"`
-	ParentID        *string           `json:"parent_id"`
-	Name            string            `json:"name"`
-	FollowRedirects string            `json:"follow_redirects"`
-	Auth            nodeAuthResponse  `json:"auth"`
-	PreScript       string            `json:"pre_script"`
-	PostScript      string            `json:"post_script"`
-	Proxy           nodeProxyResponse `json:"proxy"`
-	SortOrder       int32             `json:"sort_order"`
-	CreatedAt       time.Time         `json:"created_at"`
+	ID              string              `json:"id"`
+	ParentID        *string             `json:"parent_id"`
+	Name            string              `json:"name"`
+	FollowRedirects string              `json:"follow_redirects"`
+	Auth            nodeAuthResponse    `json:"auth"`
+	PreScript       string              `json:"pre_script"`
+	PostScript      string              `json:"post_script"`
+	Proxy           nodeProxyResponse   `json:"proxy"`
+	Timeout         nodeTimeoutResponse `json:"timeout"`
+	SortOrder       int32               `json:"sort_order"`
+	CreatedAt       time.Time           `json:"created_at"`
 }
 
 // badRequestError marks a validation failure raised inside a store
@@ -103,6 +106,7 @@ func newFolderResponse(folder db.Folder) folderResponse {
 		PreScript:       folder.PreScript,
 		PostScript:      folder.PostScript,
 		Proxy:           newNodeProxyResponse(folder.ProxyMode, folder.ProxyID),
+		Timeout:         newNodeTimeoutResponse(folder.TimeoutMode, folder.TimeoutMs),
 		SortOrder:       folder.SortOrder,
 		CreatedAt:       folder.CreatedAt,
 	}
@@ -192,6 +196,7 @@ func (a *api) handleListFolders(w http.ResponseWriter, r *http.Request) {
 			PreScript:       folder.PreScript,
 			PostScript:      folder.PostScript,
 			Proxy:           newNodeProxyResponse(folder.ProxyMode, folder.ProxyID),
+			Timeout:         newNodeTimeoutResponse(folder.TimeoutMode, folder.TimeoutMs),
 			SortOrder:       folder.SortOrder,
 			CreatedAt:       folder.CreatedAt,
 		})
@@ -237,9 +242,16 @@ func (a *api) handleUpdateFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Name == nil && req.FollowRedirects == nil && auth == nil && req.PreScript == nil && req.PostScript == nil && proxy == nil {
+	timeout, err := parseTimeoutPatch(req.Timeout)
+	if err != nil {
+		a.writeError(w, r, http.StatusBadRequest, codeBadRequest, err.Error())
+		return
+	}
+
+	if req.Name == nil && req.FollowRedirects == nil && auth == nil && req.PreScript == nil && req.PostScript == nil &&
+		proxy == nil && timeout == nil {
 		a.writeError(w, r, http.StatusBadRequest, codeBadRequest,
-			"provide at least one of name, follow_redirects, auth, pre_script, post_script or proxy")
+			"provide at least one of name, follow_redirects, auth, pre_script, post_script, proxy or timeout")
 		return
 	}
 
@@ -265,6 +277,7 @@ func (a *api) handleUpdateFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	auth.applyToFolder(&params)
 	params.ProxyMode, params.SetProxy, params.ProxyID = proxy.values()
+	params.TimeoutMode, params.SetTimeout, params.TimeoutMs = timeout.values()
 
 	if req.Name != nil {
 		name, nameErr := validateName(*req.Name, minFolderNameLength, maxFolderNameLength)

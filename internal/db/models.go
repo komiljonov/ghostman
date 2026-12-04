@@ -87,6 +87,10 @@ type Folder struct {
 	AuthJwtAddTo   string `json:"auth_jwt_add_to"`
 	AuthJwtName    string `json:"auth_jwt_name"`
 	AuthJwtPrefix  string `json:"auth_jwt_prefix"`
+	// inherit = parent chain (end = the client's global default); global = skip ancestors, use the global default; custom = use timeout_ms. Resolved by the client.
+	TimeoutMode string `json:"timeout_mode"`
+	// Timeout in milliseconds (1000..600000). Required when timeout_mode = custom, NULL otherwise.
+	TimeoutMs *int32 `json:"timeout_ms"`
 }
 
 type Project struct {
@@ -159,6 +163,10 @@ type Request struct {
 	AuthJwtAddTo   string `json:"auth_jwt_add_to"`
 	AuthJwtName    string `json:"auth_jwt_name"`
 	AuthJwtPrefix  string `json:"auth_jwt_prefix"`
+	// inherit = parent chain (end = the client's global default); global = skip ancestors, use the global default; custom = use timeout_ms. Resolved by the client.
+	TimeoutMode string `json:"timeout_mode"`
+	// Timeout in milliseconds (1000..600000). Required when timeout_mode = custom, NULL otherwise.
+	TimeoutMs *int32 `json:"timeout_ms"`
 }
 
 type RequestExample struct {
