@@ -98,6 +98,7 @@ Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 - "Add missing variables" (environment tab header): `variable-keys` minus the env's keys (secret counts as present, case-insensitive), checkbox list, created as regular variables with "" — app: `missing_variables.go`, `internal/envs/missing.go`, `MissingVariablesModal.tsx`
 - Path variables retired: `:id` is plain text; a one-time per-project sweep (inside the workspace load) PATCHes `:key` URL segments to the history-cached value or `{{key}}`; `{{vars}}` are inserted as typed (no path-escaping) — app: `path_sweep.go`, `internal/pathsweep/`
 - Webhook captures polled every 2 s per open webhook tab, paused when unfocused — app: `frontend/src/webhookPoll.ts`
+- Agent access (MCP): a local MCP server inside the app (official Go SDK, Streamable HTTP), off by default. It listens on 127.0.0.1 only, guards Host and Origin, and needs a bearer token. It has 39 tools over the open project (tree, requests, environments, sends, history, examples, proxies, import, read-only tunnels). Every tool goes through the existing `/api/v1` client with the app's session; no server changes. Secret values and proxy passwords are never exposed — app: `internal/mcp/`, `agent_access.go`, `agent_tools*.go`, `internal/cascade/`
 
 ### Engine (app, Go)
 
@@ -113,6 +114,7 @@ Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 
 ### Local-only (app SQLite, `internal/store/migrations/`)
 
+- `history.source` (`user` | `agent`, default `user`): sends made through Agent access — app: 00016
 - `history`: full send log (template + resolved request, response, timings, auth, console, proxy) with entry/size caps — app: 00001/00006/00008–00010/00012, `internal/store/history.go`; `req_path_params_json` (00014) is no longer written, read once by the path-variable sweep
 - `settings` key/value: session token, server URL, theme, active env, follow-redirects default, codegen prefs, UI layout — app: 00002
 - `secret_values`: secret variable values (never synced) — app: 00003
