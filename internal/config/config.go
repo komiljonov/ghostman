@@ -38,6 +38,21 @@ type Config struct {
 	// lowercased, empties and duplicates dropped). Empty turns the capture
 	// feature off.
 	HooksDomains []string `env:"HOOKS_DOMAINS" envSeparator:","`
+
+	// ReleasesDir holds the published app binaries; created on startup when
+	// set. ReleaseToken is the publish secret (unset from the environment
+	// once read). Publishing needs both; without them the public release
+	// reads still work.
+	ReleasesDir  string `env:"RELEASES_DIR"`
+	ReleaseToken string `env:"RELEASE_TOKEN,unset"`
+}
+
+// minReleaseTokenLength keeps RELEASE_TOKEN out of guessing range.
+const minReleaseTokenLength = 32
+
+// ReleasesEnabled reports whether publishing is configured.
+func (c Config) ReleasesEnabled() bool {
+	return c.ReleasesDir != "" && c.ReleaseToken != ""
 }
 
 // Load reads the process environment into a Config and validates it.
@@ -55,6 +70,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.HooksDomains = domains
+
+	cfg.ReleasesDir = strings.TrimSpace(cfg.ReleasesDir)
+	cfg.ReleaseToken = strings.TrimSpace(cfg.ReleaseToken)
 
 	if err = cfg.validate(); err != nil {
 		return Config{}, err
@@ -82,6 +100,10 @@ func (c Config) validate() error {
 
 	if _, err := parseLevel(c.LogLevel); err != nil {
 		return err
+	}
+
+	if c.ReleaseToken != "" && len(c.ReleaseToken) < minReleaseTokenLength {
+		return fmt.Errorf("RELEASE_TOKEN is too short: want at least %d characters of random data", minReleaseTokenLength)
 	}
 
 	return nil

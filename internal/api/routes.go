@@ -126,6 +126,17 @@ func (a *api) routes() http.Handler {
 	// check.
 	mux.Handle("GET /api/v1/webhooks/{id}/captures/{capture_id}", a.requireAuth(http.HandlerFunc(a.handleGetCapture)))
 
+	// App releases. Reads are public; the admin routes take RELEASE_TOKEN,
+	// not a session. The upload is the one route exempt from the 2 MiB body
+	// limit (it sets its own). download nests deeper than the convention
+	// allows: a documented exception, the path is the asset's identity.
+	mux.HandleFunc("POST "+releaseUploadPath, a.rateLimitByIP(a.releaseAdminLimiter, a.handlePublishRelease))
+	mux.HandleFunc("DELETE /api/v1/admin/releases/{version}", a.rateLimitByIP(a.releaseAdminLimiter, a.handleYankRelease))
+	mux.HandleFunc("GET /api/v1/releases", a.handleListReleases)
+	mux.HandleFunc("GET /api/v1/releases/latest", a.handleLatestRelease)
+	mux.HandleFunc("GET /api/v1/releases/{version}/download/{os}/{arch}",
+		a.rateLimitByIP(a.releaseDownloadLimiter, a.handleDownloadRelease))
+
 	// Catch-all so unknown paths get the JSON error envelope instead of
 	// ServeMux's plain-text 404.
 	mux.HandleFunc("/", a.handleNotFound)

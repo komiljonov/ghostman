@@ -23,7 +23,7 @@ The desktop app (Wails + React) lives in a separate repo; this is only the sync/
 - State-changing actions are verb sub-paths on the flat resource: POST /invitations/{id}/accept
 - /me/... is for collections addressed to the current user: GET /me/invitations
 - Never nest deeper than one level
-- Accepted exceptions, deliberate — do not "fix": DELETE /teams/{team_id}/members/{user_id}, PUT /teams/{team_id}/members/{user_id}/access, PUT /teams/{team_id}/projects/order, PUT /folders/order (scope in the body: the parent may be null), PUT /environments/order, PUT /variables/order, PUT /requests/order, PUT /proxies/order, PUT /examples/order (same body-scoped shape), GET /webhooks/{id}/captures/{capture_id} (a capture id only means something within its endpoint)
+- Accepted exceptions, deliberate — do not "fix": DELETE /teams/{team_id}/members/{user_id}, PUT /teams/{team_id}/members/{user_id}/access, PUT /teams/{team_id}/projects/order, PUT /folders/order (scope in the body: the parent may be null), PUT /environments/order, PUT /variables/order, PUT /requests/order, PUT /proxies/order, PUT /examples/order (same body-scoped shape), GET /webhooks/{id}/captures/{capture_id} (a capture id only means something within its endpoint), GET /releases/{version}/download/{os}/{arch} (the path is the asset's identity), /admin/releases (release-pipeline routes, RELEASE_TOKEN not sessions)
 
 ## Status: server v1 API is COMPLETE (steps 1–7c)
 1. users + sessions (auth)
@@ -154,6 +154,23 @@ them; do not widen who can read them.
   values only: the server's four on every capture, app's object verbatim.
 - statusRecorder implements Unwrap: the upgrade hijacks through it, and the
   handler clears the server's read/write deadlines before Accept.
+
+## App releases
+- app_releases + app_release_assets; internal/api/releases.go. Public reads;
+  /admin/releases takes RELEASE_TOKEN (SHA-256 + constant-time compare),
+  never a user session. RELEASES_DIR or RELEASE_TOKEN unset → admin 409.
+- Versions strict MAJOR.MINOR.PATCH (regex in Go AND the CHECK), so SQL can
+  order by string_to_array(version, '.')::int[] — semver, not publish time.
+- Publish is the ONE route exempt from the 2 MiB body limit (limitRequestBody
+  checks releaseUploadPath); it caps itself at 300 MiB and extends the
+  server's read/write deadlines only AFTER the token check. Downloads extend
+  the write deadline too.
+- All-or-nothing: files stream to RELEASES_DIR/.tmp, and are renamed into
+  place inside the db transaction (PublishAppRelease's place callback); any
+  failure removes what was placed. Existing os/arch → 409, never replaced.
+- Filenames come from Content-Disposition directly (Part.FileName would
+  silently strip a path); separators are refused, not trimmed.
+- Signatures are stored, never verified: the server has no public key.
 
 ## Rate limiting
 - internal/ratelimit: in-memory token bucket keyed by string. POST /auth/login

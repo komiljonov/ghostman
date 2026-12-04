@@ -3,6 +3,7 @@
 package api
 
 import (
+	"crypto/sha256"
 	"log/slog"
 	"net/http"
 	"time"
@@ -49,6 +50,15 @@ type api struct {
 	registerLimiter *ratelimit.Limiter // per client IP
 	captureLimiter  *ratelimit.Limiter // per webhook slug
 
+	// App releases (releases.go). releaseTokenHash is the SHA-256 of
+	// RELEASE_TOKEN; nil, or an empty releasesDir, turns publishing off.
+	releasesDir            string
+	releaseTokenHash       []byte
+	releaseAdminLimiter    *ratelimit.Limiter // per client IP
+	releaseDownloadLimiter *ratelimit.Limiter // per client IP
+	// releaseUploadLimit overrides maxReleaseUpload when non-zero (tests).
+	releaseUploadLimit int64
+
 	// tunnels is the in-memory registry of connected desktop apps, one per
 	// live endpoint. nil means no tunnel is ever connected.
 	tunnels *tunnelHub
@@ -71,6 +81,14 @@ func NewServer(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, store
 		captureLimiter:  ratelimit.New(captureRequestsPerSecond, captureRequestsBurst),
 
 		tunnels: newTunnelHub(logger),
+
+		releasesDir:            cfg.ReleasesDir,
+		releaseAdminLimiter:    ratelimit.PerMinute(releaseAdminPerMinute, releaseAdminBurst),
+		releaseDownloadLimiter: ratelimit.PerMinute(releaseDownloadPerMinute, releaseDownloadBurst),
+	}
+	if cfg.ReleaseToken != "" {
+		hash := sha256.Sum256([]byte(cfg.ReleaseToken))
+		a.releaseTokenHash = hash[:]
 	}
 
 	srv := &http.Server{

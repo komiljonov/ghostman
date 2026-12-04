@@ -338,3 +338,31 @@ func (unimplementedTeamStore) ReorderRequestExamples(_ context.Context, _ uuid.U
 func (unimplementedTeamStore) ListProjectVariableSources(_ context.Context, _ uuid.UUID) ([]db.ListProjectVariableSourcesRow, error) {
 	return nil, errStubbed
 }
+
+func (unimplementedTeamStore) PublishAppRelease(_ context.Context, _ db.PublishAppReleaseParams, _ func() error) (db.AppRelease, bool, error) {
+	return db.AppRelease{}, false, errStubbed
+}
+
+func (unimplementedTeamStore) ListAppReleases(_ context.Context) ([]db.AppRelease, error) {
+	return nil, errStubbed
+}
+
+func (unimplementedTeamStore) ListAppReleaseAssets(_ context.Context) ([]db.AppReleaseAsset, error) {
+	return nil, errStubbed
+}
+
+func (unimplementedTeamStore) ListAppReleaseAssetsByRelease(_ context.Context, _ uuid.UUID) ([]db.AppReleaseAsset, error) {
+	return nil, errStubbed
+}
+
+func (unimplementedTeamStore) GetLatestAppRelease(_ context.Context, _ db.GetLatestAppReleaseParams) (db.AppRelease, error) {
+	return db.AppRelease{}, errStubbed
+}
+
+func (unimplementedTeamStore) GetAppReleaseAssetForDownload(_ context.Context, _ db.GetAppReleaseAssetForDownloadParams) (db.GetAppReleaseAssetForDownloadRow, error) {
+	return db.GetAppReleaseAssetForDownloadRow{}, errStubbed
+}
+
+func (unimplementedTeamStore) YankAppRelease(_ context.Context, _ string) (int64, error) {
+	return 0, errStubbed
+}

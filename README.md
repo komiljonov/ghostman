@@ -68,6 +68,11 @@ alias for `Invoke-WebRequest`, which takes different flags.
 | ------ | ------------------------ | ------ | ------------------------------------ |
 | GET    | `/healthz`               | public | Liveness plus a database ping: `{status, version}`. Returns `503` with an error envelope when the database is unreachable. |
 | GET    | `/api/v1/hello`          | public | Placeholder endpoint.                |
+| GET    | `/api/v1/releases`       | public | App release history, newest first (semver order), yanked ones marked. See [App releases](#app-releases). |
+| GET    | `/api/v1/releases/latest` | public | `?os=&arch=`: the newest non-yanked release with an asset for that platform; `404` when none. |
+| GET    | `/api/v1/releases/{version}/download/{os}/{arch}` | public | The binary: Range, Content-Length, Content-Disposition, ETag = sha256. Rate-limited per IP. |
+| POST   | `/api/v1/admin/releases` | release token | Multipart publish: `version`, `notes`, `asset_<os>_<arch>` + `sig_<os>_<arch>`. `201` new version, `200` assets added. |
+| DELETE | `/api/v1/admin/releases/{version}` | release token | Yank: `204`; leaves "latest", stays in the history. |
 | GET    | `/api/v1/meta`           | public | `{hooks_domains: [...]}`: the webhook capture domains, first = default; `[]` = capture off. |
 | POST   | `/api/v1/projects/{project_id}/webhooks` | bearer | Project access. `{name, domain?}` → `201` with the full endpoint and its random slug. `409` past 20 per project, or when capture is not configured. |
 | GET    | `/api/v1/projects/{project_id}/webhooks` | bearer | Project access. `[{id, name, slug, domain, resp_status, mode, created_at}]`. |
@@ -583,6 +588,70 @@ the one that proxy appended. A header sent by anyone else is ignored, so it
 cannot be used to dodge the limit. Limits are kept in memory per process and
 reset on restart.
 
+## App releases
+
+The server hosts the desktop app's releases for its updater: a version
+history, and one binary per os/arch per version. Reads are public; publishing
+and yanking take `RELEASE_TOKEN`, a secret for the release pipeline (not a user
+session): `Authorization: Bearer <RELEASE_TOKEN>`.
+
+**Setup.** `RELEASES_DIR` (where binaries are stored; created on startup) and
+`RELEASE_TOKEN` (at least 32 characters, e.g. `openssl rand -hex 32`). With
+either unset, the admin routes answer `409` `releases are not configured`; the
+public routes still work. Files are stored at
+`RELEASES_DIR/<version>/<os>-<arch>/<filename>`; uploads are staged in
+`RELEASES_DIR/.tmp`, which is cleared on startup.
+
+**Versions** are strict `MAJOR.MINOR.PATCH` (`1.4.0`; no `v`, no leading zeros,
+no pre-release suffix), ordered as semver: `1.10.0` is newer than `1.9.0`,
+whatever the publish order. Platforms: os `windows | linux | darwin`, arch
+`amd64 | arm64 | universal`.
+
+**Publishing** is one multipart request with `version`, optional `notes`
+(markdown, up to 64 KiB) and, per platform, a file `asset_<os>_<arch>` plus
+`sig_<os>_<arch>`: a base64 ed25519 signature over the file bytes, made by the
+publisher. The server checks the signature's shape (64 bytes) but never
+verifies it; the updater does, with its public key. At least one asset is
+required.
+
+```bash
+curl -X POST https://api.ghostman.uz/api/v1/admin/releases \
+  -H "Authorization: Bearer $RELEASE_TOKEN" \
+  -F version=1.4.0 -F notes="$(cat CHANGELOG-1.4.0.md)" \
+  -F asset_windows_amd64=@dist/Ghostman-1.4.0.exe -F sig_windows_amd64="$(cat dist/Ghostman-1.4.0.exe.sig)"
+```
+
+- A new version is `201`. Publishing the same version again may only **add**
+  platforms it does not have yet (`200`); an os/arch it already has is `409`
+  (assets are never replaced: publish a new version). Notes on a re-publish must
+  be absent or identical (`409` otherwise). A yanked version takes no new assets.
+- All or nothing: the rows and the files are committed together. Any failure
+  leaves no new files and no new rows.
+- The request may be up to 300 MiB (it is exempt from the API's 2 MiB limit)
+  and is streamed to disk, SHA-256 computed on the way. Past the cap: `413`.
+- The filename comes from the part's `filename`: a bare name, kept as is.
+  Path separators, `.`/`..`, control characters and `:*?"<>|` are `400`.
+
+**Yanking** (`DELETE /admin/releases/{version}`, `204`, repeatable) takes a
+release out of "latest" but keeps it in the history, marked `yanked: true`,
+with its files still downloadable.
+
+**Reading.** `GET /releases` lists every release, newest first:
+`[{version, published_at, notes, yanked, assets: [{os, arch, size, sha256,
+signature, url}]}]`, where `url` is relative to the server
+(`/api/v1/releases/1.4.0/download/windows/amd64`). `GET
+/releases/latest?os=windows&arch=amd64` returns the newest non-yanked release
+that has that platform, in the same shape, or `404`: if `1.5.0` has no Linux
+build, Linux clients are offered `1.4.0`. A download supports `Range` (resume),
+with the sha256 as `ETag` so `If-Range` cannot splice two different files.
+
+**Limits.** The admin routes share 5 requests a minute per IP (bad tokens
+count); downloads allow 60 a minute after a burst of 30 per IP.
+
+**Behind nginx**, the publish route needs `client_max_body_size 300m;` (the
+default 1 MiB would answer `413` before the server sees the request), and
+`proxy_request_buffering off;` so the upload streams straight through.
+
 ## Scripts
 
 Folders and requests each have a `pre_script` and a `post_script`: JavaScript
@@ -897,6 +966,9 @@ full documented list.
 | `PORT`              | `8080`  | HTTP listen port.                          |
 | `ENV`               | `dev`   | `dev` (text logs) or `prod` (JSON logs).   |
 | `LOG_LEVEL`         | `info`  | `debug`, `info`, `warn` or `error`.        |
+| `HOOKS_DOMAINS`     | –       | Webhook capture domains, comma-separated; empty = capture off. |
+| `RELEASES_DIR`      | –       | App release storage; created on startup. Empty = publishing off. |
+| `RELEASE_TOKEN`     | –       | Publish secret, at least 32 characters. Empty = publishing off. |
 | `POSTGRES_USER`     | `ghostman` | Used by docker-compose only.             |
 | `POSTGRES_PASSWORD` | `ghostman` | Used by docker-compose only.             |
 | `POSTGRES_DB`       | `ghostman` | Used by docker-compose only.             |

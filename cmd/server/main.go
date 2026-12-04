@@ -106,6 +106,12 @@ func run(migrateCmd, migrationName string) error {
 
 		store := db.NewStore(pool)
 
+		if cfg.ReleasesDir != "" {
+			if err := api.PrepareReleasesDir(cfg.ReleasesDir); err != nil {
+				return err
+			}
+		}
+
 		// Expired-session housekeeping runs alongside the server. Its context
 		// is cancelled once serve returns, whether that was a signal or a
 		// startup failure, and the goroutine is waited for before the pool

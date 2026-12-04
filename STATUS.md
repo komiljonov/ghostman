@@ -26,6 +26,9 @@ Updated 2026-12-04: app `c6c76f3` applies the Ghostman brand (palette tokens, ma
 wordmark, bundled Space Grotesk 600, new app icon); app lint, Go + frontend tests and
 `frontend:check` green at that commit.
 
+Updated 2026-12-04: server app releases (history, binary hosting, token-protected
+publish). The app's updater is not built yet.
+
 Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 
 ## Implemented
@@ -50,6 +53,7 @@ Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 - Pre/post scripts (accumulating, ≤32768) on folders + requests — server: `20261013090131_scripts.sql`, `internal/api/node_scripts.go`
 - Saved response examples: CRUD, summaries list, 0-based order, 1 MiB base64 body cap, `example_count` on request detail + project list — server: `request_examples` (`20261028092416`), `internal/api/examples.go`
 - Webhook endpoints: ≤20 per project, random 10-char slug, configured response (status/headers/body ≤64 KiB), captures list/get/clear — server: `webhook_endpoints`/`webhook_captures` (`20261013115319`), `internal/api/webhooks.go`
+- App releases: `app_releases` + `app_release_assets` (`20261204120000`); public `GET /releases`, `/releases/latest?os=&arch=` (semver, skips yanked and platforms without an asset), `/releases/{version}/download/{os}/{arch}` (ServeContent, Range, ETag = sha256); `POST /admin/releases` (multipart, RELEASE_TOKEN, 300 MiB streamed, add-only re-publish, all-or-nothing), `DELETE /admin/releases/{version}` (yank); admin 5/min, downloads 60/min per IP — server: `internal/api/releases.go`, `internal/db/app_releases.go`
 - Tunnels: endpoint `mode` `static|live`; `GET /webhooks/{id}/tunnel` WebSocket (coder/websocket), one per endpoint (newest replaces, close 4000), 30 s pings + session/access/mode re-check, app ping→pong echo; live captures forwarded as `req` frames and answered with the app's `resp` (15 s deadline, else the configured response as `tunnel_fallback`; bodies over 1 MiB never forwarded); `tunnel_connected` on GET — server: `20261204093012_webhook_tunnels.sql`, `internal/api/tunnel.go`, `capture.go`
 - Capture response snapshot + timings on every capture: `responded_via`, `resp_status/headers/body` (1 MiB kept), `capture_timings` (`total_ms, body_read_ms, tunnel_ms, respond_ms`, app object verbatim); summaries carry `total_ms/tunnel_ms/wait_ms` — server: `RecordWebhookCaptureResponse`, `internal/api/webhooks.go` (`timingChips`)
 - Server meta + health: `GET /api/v1/meta` (hooks domains), `GET /healthz` (DB ping + version), `GET /api/v1/hello` — server: `internal/api/routes.go`, `webhooks.go:128`
@@ -111,6 +115,7 @@ Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 - App `TestMemoryBudget` (`internal/scripting`) failed in the full `task test` run but passes alone — timing/load-sensitive.
 - App skips: `internal/engine/multipart_test.go:196` `t.Skip("large upload")` under `-short`; `internal/codegen/roundtrip_test.go:197` `t.Skipf("%s not available")` when curl/node/python/go is missing.
 - App "for now" notes: `internal/codegen/codegen.go:41` "Options are the per-target choices (curl only for now)"; `internal/importer/openapi.go:391` "Ghostman has no cookies yet"; OAuth etc. imported as Inherit — `internal/importer/mapper.go:515`, `openapi.go:914`.
+- App releases are server-only so far: no updater in the app, no release pipeline calling `POST /admin/releases`. Production needs RELEASES_DIR/RELEASE_TOKEN set and nginx `client_max_body_size 300m` on the API host, or publishing is 409 / 413.
 - Tunnel client (app `7dcb93c`): one WebSocket per live, non-paused endpoint with a local target (all at once, independent of the UI), backoff 1 s → 30 s + wake retry, read limit 16 MiB; frames replayed via the engine (10 s); 502 with the reason on a local failure, or no frame (fallback) — app: `internal/tunnel/`, `tunnels.go`, `webhook_tunnel` (00015). Known gap: "fallback on local failure" sends no frame, so the sender waits for the server's 15 s deadline (an explicit fallback frame would answer at once). Not yet verified against the deployed server over wss.
 - Tunnel registry is in memory, single-instance only (like the rate limiters); a second instance would answer its captures statically.
 - Server: no TODO/FIXME/"not implemented" in code; the only skip is the `DATABASE_URL`-unset guard (`internal/testdb/testdb.go:101`).
