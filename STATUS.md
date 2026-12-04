@@ -29,6 +29,12 @@ wordmark, bundled Space Grotesk 600, new app icon); app lint, Go + frontend test
 Updated 2026-12-04: server app releases (history, binary hosting, token-protected
 publish). The app's updater is not built yet.
 
+Updated 2026-12-04: app `8fe0eaf` adds versioning, release tooling and in-app updates
+(`internal/updater`, `updates.go`, `cmd/release`, `cmd/release-keygen`, `task new_release`,
+`.github/workflows/release.yml`). Verified end to end against a local server with a
+throwaway keypair (publish --ci / --local, add-only re-run, popup → update → restart,
+tampered byte refused, skip, yank); app lint, Go + frontend tests and `frontend:check` green.
+
 Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 
 ## Implemented
@@ -115,7 +121,7 @@ Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 - App `TestMemoryBudget` (`internal/scripting`) failed in the full `task test` run but passes alone — timing/load-sensitive.
 - App skips: `internal/engine/multipart_test.go:196` `t.Skip("large upload")` under `-short`; `internal/codegen/roundtrip_test.go:197` `t.Skipf("%s not available")` when curl/node/python/go is missing.
 - App "for now" notes: `internal/codegen/codegen.go:41` "Options are the per-target choices (curl only for now)"; `internal/importer/openapi.go:391` "Ghostman has no cookies yet"; OAuth etc. imported as Inherit — `internal/importer/mapper.go:515`, `openapi.go:914`.
-- App releases are server-only so far: no updater in the app, no release pipeline calling `POST /admin/releases`. Production needs RELEASES_DIR/RELEASE_TOKEN set and nginx `client_max_body_size 300m` on the API host, or publishing is 409 / 413.
+- App updates (app `8fe0eaf`): checks `/releases/latest` at startup + every 6 h, sha256 + ed25519 verified, selfupdate swap keeping `<exe>.old`; publishing via `cmd/release` (one add-only multipart call). Not live yet: the production ed25519 public key is still empty in `internal/updater/pubkey.go` (no update is offered until the owner runs `cmd/release-keygen`), the GitHub secrets `GHOSTMAN_SIGNING_KEY` / `GHOSTMAN_RELEASE_TOKEN` are unset, and the release workflow has never run on GitHub. Production needs RELEASES_DIR/RELEASE_TOKEN set and nginx `client_max_body_size 300m` on the API host, or publishing is 409 / 413.
 - Tunnel client (app `7dcb93c`): one WebSocket per live, non-paused endpoint with a local target (all at once, independent of the UI), backoff 1 s → 30 s + wake retry, read limit 16 MiB; frames replayed via the engine (10 s); 502 with the reason on a local failure, or no frame (fallback) — app: `internal/tunnel/`, `tunnels.go`, `webhook_tunnel` (00015). Known gap: "fallback on local failure" sends no frame, so the sender waits for the server's 15 s deadline (an explicit fallback frame would answer at once). Not yet verified against the deployed server over wss.
 - Tunnel registry is in memory, single-instance only (like the rate limiters); a second instance would answer its captures statically.
 - Server: no TODO/FIXME/"not implemented" in code; the only skip is the `DATABASE_URL`-unset guard (`internal/testdb/testdb.go:101`).
