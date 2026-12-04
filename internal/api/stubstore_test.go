@@ -275,6 +275,10 @@ func (unimplementedTeamStore) GetWebhookCapture(_ context.Context, _ db.GetWebho
 	return db.WebhookCapture{}, errStubbed
 }
 
+func (unimplementedTeamStore) RecordWebhookCaptureResponse(_ context.Context, _ db.RecordWebhookCaptureResponseParams) error {
+	return errStubbed
+}
+
 func (unimplementedTeamStore) DeleteWebhookCaptures(_ context.Context, _ uuid.UUID) error {
 	return errStubbed
 }

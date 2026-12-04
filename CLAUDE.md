@@ -138,6 +138,23 @@ them; do not widen who can read them.
 - Captures: 1 MiB stored (10 MiB read cut, body_truncated), newest 500 kept
   (pruned in the insert's transaction), 10 req/s burst 30 per slug.
 
+## Tunnels (live webhook forwarding)
+- Product name "Tunnels"; API paths and tables stay webhook_* (a tunnel IS a
+  webhook endpoint with mode='live'). Do not rename them.
+- internal/api/tunnel.go: in-memory registry (single instance, like the rate
+  limiters), one tunnel per endpoint, newest replaces (close 4000). The
+  30 s ping tick also re-checks session + access + mode (4003/4001); PATCH to
+  static (4001) and DELETE (4004) close at once.
+- Capture: insert first, then forward; rate limit BEFORE forwarding; a body
+  over the 1 MiB stored cap is never forwarded. Any tunnel failure (15 s
+  timeout, drop, malformed reply) → the configured response,
+  responded_via='tunnel_fallback'. The sender never waits past the deadline.
+- The response snapshot + capture_timings are written AFTER the sender is
+  answered (RecordWebhookCaptureResponse). capture_timings holds measured
+  values only: the server's four on every capture, app's object verbatim.
+- statusRecorder implements Unwrap: the upgrade hijacks through it, and the
+  handler clears the server's read/write deadlines before Accept.
+
 ## Rate limiting
 - internal/ratelimit: in-memory token bucket keyed by string. POST /auth/login
   and POST /auth/register are limited per client IP (5/min, burst 10, separate

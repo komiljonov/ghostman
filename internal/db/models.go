@@ -197,18 +197,25 @@ type User struct {
 }
 
 type WebhookCapture struct {
-	ID            int64           `json:"id"`
-	EndpointID    uuid.UUID       `json:"endpoint_id"`
-	Method        string          `json:"method"`
-	Path          string          `json:"path"`
-	Query         string          `json:"query"`
-	Headers       json.RawMessage `json:"headers"`
-	ContentType   string          `json:"content_type"`
-	Body          []byte          `json:"body"`
-	BodySize      int32           `json:"body_size"`
-	BodyTruncated bool            `json:"body_truncated"`
-	SourceIp      string          `json:"source_ip"`
-	ReceivedAt    time.Time       `json:"received_at"`
+	ID             int64           `json:"id"`
+	EndpointID     uuid.UUID       `json:"endpoint_id"`
+	Method         string          `json:"method"`
+	Path           string          `json:"path"`
+	Query          string          `json:"query"`
+	Headers        json.RawMessage `json:"headers"`
+	ContentType    string          `json:"content_type"`
+	Body           []byte          `json:"body"`
+	BodySize       int32           `json:"body_size"`
+	BodyTruncated  bool            `json:"body_truncated"`
+	SourceIp       string          `json:"source_ip"`
+	ReceivedAt     time.Time       `json:"received_at"`
+	RespondedVia   string          `json:"responded_via"`
+	RespStatus     *int32          `json:"resp_status"`
+	RespHeaders    json.RawMessage `json:"resp_headers"`
+	RespBody       []byte          `json:"resp_body"`
+	RespBodySize   int32           `json:"resp_body_size"`
+	RespTruncated  bool            `json:"resp_truncated"`
+	CaptureTimings json.RawMessage `json:"capture_timings"`
 }
 
 type WebhookEndpoint struct {
@@ -222,4 +229,5 @@ type WebhookEndpoint struct {
 	RespBody    string          `json:"resp_body"`
 	CreatedBy   uuid.UUID       `json:"created_by"`
 	CreatedAt   time.Time       `json:"created_at"`
+	Mode        string          `json:"mode"`
 }

@@ -144,6 +144,7 @@ type WebhookStore interface {
 	ListWebhookCapturesAfter(ctx context.Context, arg db.ListWebhookCapturesAfterParams) ([]db.ListWebhookCapturesAfterRow, error)
 	GetWebhookCapture(ctx context.Context, arg db.GetWebhookCaptureParams) (db.WebhookCapture, error)
 	DeleteWebhookCaptures(ctx context.Context, endpointID uuid.UUID) error
+	RecordWebhookCaptureResponse(ctx context.Context, arg db.RecordWebhookCaptureResponseParams) error
 }
 
 // ProxyStore covers a project's proxies. ReorderProxies is transactional.

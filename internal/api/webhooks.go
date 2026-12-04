@@ -38,6 +38,12 @@ const (
 
 	// slugAttempts bounds retries after a (vanishingly unlikely) collision.
 	slugAttempts = 5
+
+	// Endpoint modes (webhook_endpoints_mode): static answers every capture
+	// with the configured response; live forwards it through the endpoint's
+	// tunnel when one is connected (tunnel.go).
+	webhookModeStatic = "static"
+	webhookModeLive   = "live"
 )
 
 type webhookCreateRequest struct {
@@ -53,6 +59,7 @@ type webhookUpdateRequest struct {
 	RespStatus  *int32          `json:"resp_status"`
 	RespHeaders json.RawMessage `json:"resp_headers"`
 	RespBody    *string         `json:"resp_body"`
+	Mode        *string         `json:"mode"`
 }
 
 // webhookSummaryResponse is one entry of a project's endpoint list.
@@ -62,6 +69,7 @@ type webhookSummaryResponse struct {
 	Slug       string    `json:"slug"`
 	Domain     string    `json:"domain"`
 	RespStatus int32     `json:"resp_status"`
+	Mode       string    `json:"mode"`
 	CreatedAt  time.Time `json:"created_at"`
 }
 
@@ -77,11 +85,17 @@ type webhookResponse struct {
 	RespStatus  int32           `json:"resp_status"`
 	RespHeaders json.RawMessage `json:"resp_headers"`
 	RespBody    string          `json:"resp_body"`
-	CreatedBy   string          `json:"created_by"`
-	CreatedAt   time.Time       `json:"created_at"`
+	Mode        string          `json:"mode"`
+	// TunnelConnected is a registry lookup: a desktop app holds the
+	// endpoint's tunnel right now.
+	TunnelConnected bool      `json:"tunnel_connected"`
+	CreatedBy       string    `json:"created_by"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
-// captureSummaryResponse is one entry of the capture poll: no headers, no body.
+// captureSummaryResponse is one entry of the capture poll: no headers, no
+// bodies. The timing fields are the list chips, taken from capture_timings;
+// each is null when it was not measured (older captures, no tunnel reply).
 type captureSummaryResponse struct {
 	ID            int64     `json:"id"`
 	Method        string    `json:"method"`
@@ -92,15 +106,28 @@ type captureSummaryResponse struct {
 	BodyTruncated bool      `json:"body_truncated"`
 	SourceIP      string    `json:"source_ip"`
 	ReceivedAt    time.Time `json:"received_at"`
+
+	RespondedVia string   `json:"responded_via"`
+	RespStatus   *int32   `json:"resp_status"`
+	TotalMs      *float64 `json:"total_ms"`
+	TunnelMs     *float64 `json:"tunnel_ms"`
+	WaitMs       *float64 `json:"wait_ms"`
 }
 
-// captureResponse is one full capture. body is []byte, so it is base64 in
-// JSON (null when the request had no body).
+// captureResponse is one full capture: the request, and the snapshot of the
+// response actually sent. The []byte bodies are base64 in JSON (null when
+// empty); capture_timings is the stored object as is.
 type captureResponse struct {
 	captureSummaryResponse
 
 	Headers json.RawMessage `json:"headers"`
 	Body    []byte          `json:"body"`
+
+	RespHeaders    json.RawMessage `json:"resp_headers"`
+	RespBody       []byte          `json:"resp_body"`
+	RespBodySize   int32           `json:"resp_body_size"`
+	RespTruncated  bool            `json:"resp_truncated"`
+	CaptureTimings json.RawMessage `json:"capture_timings"`
 }
 
 // metaResponse tells clients what this server offers.
@@ -109,7 +136,7 @@ type metaResponse struct {
 	HooksDomains []string `json:"hooks_domains"`
 }
 
-func newWebhookResponse(endpoint db.WebhookEndpoint) webhookResponse {
+func (a *api) newWebhookResponse(endpoint db.WebhookEndpoint) webhookResponse {
 	return webhookResponse{
 		ID:          endpoint.ID.String(),
 		ProjectID:   endpoint.ProjectID.String(),
@@ -119,8 +146,12 @@ func newWebhookResponse(endpoint db.WebhookEndpoint) webhookResponse {
 		RespStatus:  endpoint.RespStatus,
 		RespHeaders: endpoint.RespHeaders,
 		RespBody:    endpoint.RespBody,
-		CreatedBy:   endpoint.CreatedBy.String(),
-		CreatedAt:   endpoint.CreatedAt,
+		Mode:        endpoint.Mode,
+
+		TunnelConnected: a.tunnels.connected(endpoint.ID),
+
+		CreatedBy: endpoint.CreatedBy.String(),
+		CreatedAt: endpoint.CreatedAt,
 	}
 }
 
@@ -190,7 +221,7 @@ func (a *api) handleCreateWebhook(w http.ResponseWriter, r *http.Request) {
 
 		switch {
 		case createErr == nil:
-			a.writeJSON(w, r, http.StatusCreated, newWebhookResponse(endpoint))
+			a.writeJSON(w, r, http.StatusCreated, a.newWebhookResponse(endpoint))
 			return
 
 		case errors.Is(createErr, db.ErrWebhookQuota):
@@ -239,6 +270,7 @@ func (a *api) handleListWebhooks(w http.ResponseWriter, r *http.Request) {
 			Slug:       endpoint.Slug,
 			Domain:     endpoint.Domain,
 			RespStatus: endpoint.RespStatus,
+			Mode:       endpoint.Mode,
 			CreatedAt:  endpoint.CreatedAt,
 		})
 	}
@@ -253,7 +285,7 @@ func (a *api) handleGetWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.writeJSON(w, r, http.StatusOK, newWebhookResponse(endpoint))
+	a.writeJSON(w, r, http.StatusOK, a.newWebhookResponse(endpoint))
 }
 
 // handleUpdateWebhook applies a partial update to an endpoint.
@@ -269,7 +301,7 @@ func (a *api) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	params := db.UpdateWebhookEndpointParams{ID: endpoint.ID, RespStatus: req.RespStatus, RespBody: req.RespBody}
+	params := db.UpdateWebhookEndpointParams{ID: endpoint.ID, RespStatus: req.RespStatus, RespBody: req.RespBody, Mode: req.Mode}
 
 	var err error
 	if params.RespHeaders, err = parseKeyValueRows(req.RespHeaders, "resp_headers"); err != nil {
@@ -277,9 +309,15 @@ func (a *api) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Name == nil && req.Domain == nil && req.RespStatus == nil && params.RespHeaders == nil && req.RespBody == nil {
+	if req.Name == nil && req.Domain == nil && req.RespStatus == nil && params.RespHeaders == nil && req.RespBody == nil && req.Mode == nil {
 		a.writeError(w, r, http.StatusBadRequest, codeBadRequest,
-			"provide at least one of name, domain, resp_status, resp_headers or resp_body")
+			"provide at least one of name, domain, resp_status, resp_headers, resp_body or mode")
+		return
+	}
+
+	if req.Mode != nil && *req.Mode != webhookModeStatic && *req.Mode != webhookModeLive {
+		a.writeError(w, r, http.StatusBadRequest, codeBadRequest,
+			fmt.Sprintf("mode must be %q or %q", webhookModeStatic, webhookModeLive))
 		return
 	}
 
@@ -323,7 +361,12 @@ func (a *api) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.writeJSON(w, r, http.StatusOK, newWebhookResponse(updated))
+	// Leaving live mode ends the tunnel now rather than at its next re-check.
+	if updated.Mode != webhookModeLive {
+		a.tunnels.closeEndpoint(updated.ID, closeTunnelNotLive, "endpoint is not in live mode")
+	}
+
+	a.writeJSON(w, r, http.StatusOK, a.newWebhookResponse(updated))
 }
 
 // handleDeleteWebhook deletes an endpoint and, by cascade, its captures. Its
@@ -338,6 +381,7 @@ func (a *api) handleDeleteWebhook(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, r, err)
 		return
 	}
+	a.tunnels.closeEndpoint(endpoint.ID, closeTunnelDeleted, "endpoint deleted")
 
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -374,17 +418,20 @@ func (a *api) handleListCaptures(w http.ResponseWriter, r *http.Request) {
 
 	captures := make([]captureSummaryResponse, 0, len(rows))
 	for _, row := range rows {
-		captures = append(captures, captureSummaryResponse{
-			ID:            row.ID,
-			Method:        row.Method,
-			Path:          row.Path,
-			Query:         row.Query,
-			ContentType:   row.ContentType,
-			BodySize:      row.BodySize,
-			BodyTruncated: row.BodyTruncated,
-			SourceIP:      row.SourceIp,
-			ReceivedAt:    row.ReceivedAt,
-		})
+		captures = append(captures, newCaptureSummary(db.WebhookCapture{
+			ID:             row.ID,
+			Method:         row.Method,
+			Path:           row.Path,
+			Query:          row.Query,
+			ContentType:    row.ContentType,
+			BodySize:       row.BodySize,
+			BodyTruncated:  row.BodyTruncated,
+			SourceIp:       row.SourceIp,
+			ReceivedAt:     row.ReceivedAt,
+			RespondedVia:   row.RespondedVia,
+			RespStatus:     row.RespStatus,
+			CaptureTimings: row.CaptureTimings,
+		}))
 	}
 
 	a.writeJSON(w, r, http.StatusOK, captures)
@@ -417,20 +464,60 @@ func (a *api) handleGetCapture(w http.ResponseWriter, r *http.Request) {
 	}
 
 	a.writeJSON(w, r, http.StatusOK, captureResponse{
-		captureSummaryResponse: captureSummaryResponse{
-			ID:            capture.ID,
-			Method:        capture.Method,
-			Path:          capture.Path,
-			Query:         capture.Query,
-			ContentType:   capture.ContentType,
-			BodySize:      capture.BodySize,
-			BodyTruncated: capture.BodyTruncated,
-			SourceIP:      capture.SourceIp,
-			ReceivedAt:    capture.ReceivedAt,
-		},
-		Headers: capture.Headers,
-		Body:    capture.Body,
+		captureSummaryResponse: newCaptureSummary(capture),
+		Headers:                capture.Headers,
+		Body:                   capture.Body,
+		RespHeaders:            capture.RespHeaders,
+		RespBody:               capture.RespBody,
+		RespBodySize:           capture.RespBodySize,
+		RespTruncated:          capture.RespTruncated,
+		CaptureTimings:         capture.CaptureTimings,
 	})
+}
+
+func newCaptureSummary(capture db.WebhookCapture) captureSummaryResponse {
+	summary := captureSummaryResponse{
+		ID:            capture.ID,
+		Method:        capture.Method,
+		Path:          capture.Path,
+		Query:         capture.Query,
+		ContentType:   capture.ContentType,
+		BodySize:      capture.BodySize,
+		BodyTruncated: capture.BodyTruncated,
+		SourceIP:      capture.SourceIp,
+		ReceivedAt:    capture.ReceivedAt,
+		RespondedVia:  capture.RespondedVia,
+		RespStatus:    capture.RespStatus,
+	}
+	summary.TotalMs, summary.TunnelMs, summary.WaitMs = timingChips(capture.CaptureTimings)
+	return summary
+}
+
+// timingChips reads total_ms, tunnel_ms and app.wait_ms from a stored
+// capture_timings object. app is the desktop app's object verbatim, so a
+// field that is missing or not a number is simply null.
+func timingChips(raw json.RawMessage) (total, tunnel, wait *float64) {
+	var timings struct {
+		TotalMs  json.RawMessage `json:"total_ms"`
+		TunnelMs json.RawMessage `json:"tunnel_ms"`
+		App      struct {
+			WaitMs json.RawMessage `json:"wait_ms"`
+		} `json:"app"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &timings) != nil {
+		return nil, nil, nil
+	}
+	return jsonNumber(timings.TotalMs), jsonNumber(timings.TunnelMs), jsonNumber(timings.App.WaitMs)
+}
+
+// jsonNumber decodes a JSON number, or nil for anything else (null included:
+// it would otherwise decode as 0).
+func jsonNumber(raw json.RawMessage) *float64 {
+	var n *float64
+	if json.Unmarshal(raw, &n) != nil {
+		return nil
+	}
+	return n
 }
 
 // handleClearCaptures deletes every capture of an endpoint.

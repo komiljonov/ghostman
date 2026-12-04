@@ -32,7 +32,8 @@ SET name = COALESCE(sqlc.narg(name), name),
     domain = COALESCE(sqlc.narg(domain), domain),
     resp_status = COALESCE(sqlc.narg(resp_status)::int, resp_status),
     resp_headers = COALESCE(sqlc.narg(resp_headers)::jsonb, resp_headers),
-    resp_body = COALESCE(sqlc.narg(resp_body), resp_body)
+    resp_body = COALESCE(sqlc.narg(resp_body), resp_body),
+    mode = COALESCE(sqlc.narg(mode), mode)
 WHERE id = @id
 RETURNING *;
 
@@ -48,6 +49,19 @@ INSERT INTO webhook_captures (
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 RETURNING id;
+
+-- name: RecordWebhookCaptureResponse :exec
+-- Written after the response went out. A capture already pruned by a newer
+-- one updates nothing.
+UPDATE webhook_captures
+SET responded_via = @responded_via,
+    resp_status = @resp_status,
+    resp_headers = @resp_headers,
+    resp_body = @resp_body,
+    resp_body_size = @resp_body_size,
+    resp_truncated = @resp_truncated,
+    capture_timings = @capture_timings
+WHERE id = @id;
 
 -- name: PruneWebhookCaptures :exec
 -- Keeps only the newest captures of the endpoint: @oldest_kept_offset is the
@@ -65,8 +79,10 @@ WHERE webhook_captures.endpoint_id = @endpoint_id
 
 -- name: ListWebhookCapturesAfter :many
 -- The polling cursor: captures newer than @after, oldest first, summary
--- columns only (no headers, no body).
-SELECT id, method, path, query, content_type, body_size, body_truncated, source_ip, received_at
+-- columns only (no headers, no bodies); capture_timings is small and carries
+-- the timing chips.
+SELECT id, method, path, query, content_type, body_size, body_truncated, source_ip, received_at,
+       responded_via, resp_status, capture_timings
 FROM webhook_captures
 WHERE endpoint_id = @endpoint_id
   AND id > @after

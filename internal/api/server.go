@@ -48,6 +48,10 @@ type api struct {
 	loginLimiter    *ratelimit.Limiter // per client IP
 	registerLimiter *ratelimit.Limiter // per client IP
 	captureLimiter  *ratelimit.Limiter // per webhook slug
+
+	// tunnels is the in-memory registry of connected desktop apps, one per
+	// live endpoint. nil means no tunnel is ever connected.
+	tunnels *tunnelHub
 }
 
 // NewServer builds a fully configured *http.Server. The caller owns its
@@ -65,9 +69,11 @@ func NewServer(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, store
 		loginLimiter:    ratelimit.PerMinute(authAttemptsPerMinute, authAttemptsBurst),
 		registerLimiter: ratelimit.PerMinute(authAttemptsPerMinute, authAttemptsBurst),
 		captureLimiter:  ratelimit.New(captureRequestsPerSecond, captureRequestsBurst),
+
+		tunnels: newTunnelHub(logger),
 	}
 
-	return &http.Server{
+	srv := &http.Server{
 		Addr:              cfg.Addr(),
 		Handler:           a.routes(),
 		ReadHeaderTimeout: readHeaderTimeout,
@@ -79,6 +85,12 @@ func NewServer(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, store
 		// requests) into slog instead of the standard logger.
 		ErrorLog: slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
+
+	// Shutdown does not track hijacked connections, so tunnels are closed
+	// here.
+	srv.RegisterOnShutdown(a.tunnels.closeAll)
+
+	return srv
 }
 
 // errorAttr keeps error logging consistent across handlers.

@@ -119,6 +119,8 @@ func (a *api) routes() http.Handler {
 	mux.Handle("DELETE /api/v1/webhooks/{id}", a.requireAuth(http.HandlerFunc(a.handleDeleteWebhook)))
 	mux.Handle("GET /api/v1/webhooks/{id}/captures", a.requireAuth(http.HandlerFunc(a.handleListCaptures)))
 	mux.Handle("DELETE /api/v1/webhooks/{id}/captures", a.requireAuth(http.HandlerFunc(a.handleClearCaptures)))
+	// A WebSocket upgrade: the desktop app's tunnel for a live endpoint.
+	mux.Handle("GET /api/v1/webhooks/{id}/tunnel", a.requireAuth(http.HandlerFunc(a.handleTunnel)))
 	// Two levels deep, a documented exception: a capture id is only
 	// meaningful within its endpoint, and the endpoint carries the access
 	// check.

@@ -70,12 +70,13 @@ alias for `Invoke-WebRequest`, which takes different flags.
 | GET    | `/api/v1/hello`          | public | Placeholder endpoint.                |
 | GET    | `/api/v1/meta`           | public | `{hooks_domains: [...]}`: the webhook capture domains, first = default; `[]` = capture off. |
 | POST   | `/api/v1/projects/{project_id}/webhooks` | bearer | Project access. `{name, domain?}` → `201` with the full endpoint and its random slug. `409` past 20 per project, or when capture is not configured. |
-| GET    | `/api/v1/projects/{project_id}/webhooks` | bearer | Project access. `[{id, name, slug, domain, resp_status, created_at}]`. |
-| GET    | `/api/v1/webhooks/{id}`   | bearer | Project access. The full endpoint, response configuration included. |
-| PATCH  | `/api/v1/webhooks/{id}`   | bearer | Project access. `{name?, domain?, resp_status?, resp_headers?, resp_body?}` → `200`; partial update. |
+| GET    | `/api/v1/projects/{project_id}/webhooks` | bearer | Project access. `[{id, name, slug, domain, resp_status, mode, created_at}]`. |
+| GET    | `/api/v1/webhooks/{id}`   | bearer | Project access. The full endpoint, response configuration and `mode` included, plus `tunnel_connected`. |
+| PATCH  | `/api/v1/webhooks/{id}`   | bearer | Project access. `{name?, domain?, resp_status?, resp_headers?, resp_body?, mode?}` → `200`; partial update. `mode` is `static` or `live`. |
 | DELETE | `/api/v1/webhooks/{id}`   | bearer | Project access. `204`; captures go with it and the slug stops capturing. |
-| GET    | `/api/v1/webhooks/{id}/captures` | bearer | Project access. `?after=<id>&limit=<1..100>`: captures newer than `after`, oldest first, summary fields only. |
-| GET    | `/api/v1/webhooks/{id}/captures/{capture_id}` | bearer | Project access. One capture in full: headers, body (base64). |
+| GET    | `/api/v1/webhooks/{id}/captures` | bearer | Project access. `?after=<id>&limit=<1..100>`: captures newer than `after`, oldest first, summary fields only (with `responded_via`, `resp_status` and the `total_ms`/`tunnel_ms`/`wait_ms` chips). |
+| GET    | `/api/v1/webhooks/{id}/captures/{capture_id}` | bearer | Project access. One capture in full: headers, body (base64), the response sent (`resp_headers`, `resp_body` base64, `resp_body_size`, `resp_truncated`) and `capture_timings`. |
+| GET    | `/api/v1/webhooks/{id}/tunnel` | bearer | Project access, endpoint in `live` mode (else `409`). WebSocket upgrade: the desktop app's tunnel. See [Tunnels](#tunnels). |
 | DELETE | `/api/v1/webhooks/{id}/captures` | bearer | Project access. Clears every capture. `204`. |
 | POST   | `/api/v1/auth/register`  | public | `{email, password, name}` → `201` with `{user, token}`. `409` if the email is taken, `400` on validation failure. |
 | POST   | `/api/v1/auth/login`     | public | `{email, password}` → `200` with `{user, token}`, `401` otherwise. |
@@ -486,6 +487,88 @@ received_at`), so the client appends and polls again from the last id. Fetch one
 in full — headers and base64 body — with `GET /webhooks/{id}/captures/{capture_id}`.
 Endpoints are managed by anyone with access to the project, at most 20 per
 project.
+
+**What was sent back.** Every capture also records the response the sender
+actually got, after it was written: `responded_via` (`static`, `tunnel` or
+`tunnel_fallback`, see below), `resp_status`, `resp_headers` as written
+(`[{key, value}]`, the capture id header included), `resp_body` (base64, at most
+1 MiB kept; `resp_body_size` is what was sent, `resp_truncated` says it was cut)
+and `capture_timings`, measured values in milliseconds:
+
+```json
+{"total_ms": 161.0, "body_read_ms": 0.1, "tunnel_ms": 133.4, "respond_ms": 0.1,
+ "app": {"app_ms": 123.1, "connect_ms": 0.4, "wait_ms": 110.2, "download_ms": 0.3, "reused": false}}
+```
+
+The server's four fields are on every capture; `tunnel_ms` is `null` unless a
+tunnel reply arrived, and `app` is present only for tunneled captures. The
+summary list carries `responded_via`, `resp_status`, `total_ms`, `tunnel_ms`
+and `wait_ms` (from `app`); each is `null` when not measured, including on
+captures from before this was recorded.
+
+## Tunnels
+
+A tunnel forwards an endpoint's captures to the desktop app, live: the app
+replays each one against a local server and the sender gets that response.
+(In the API and the database a tunnel is still a webhook endpoint:
+`/webhooks/...`, `webhook_endpoints`.)
+
+**Modes.** An endpoint's `mode` is `static` (default: always the configured
+response) or `live`. A live endpoint with no app connected behaves exactly like
+a static one. Switching to `static` closes the endpoint's tunnel at once.
+
+**Connecting.** The app opens `GET /api/v1/webhooks/{id}/tunnel` as a WebSocket
+with its bearer token in the `Authorization` header: project access as for
+every webhook route (`404` otherwise), and the endpoint must be `live` (`409`
+`endpoint is not in live mode`). One tunnel per endpoint: a new connection
+replaces the old one, which is closed with code `4000`. The server pings every
+30 s and drops a connection that does not answer; at the same tick it re-checks
+the session, the project access and the mode. Close codes:
+
+| Code   | Meaning |
+|--------|---------|
+| `4000` | replaced by a newer connection |
+| `4001` | the endpoint is no longer in live mode |
+| `4003` | the session ended or project access was lost |
+| `4004` | the endpoint was deleted |
+| `1001` | the server is shutting down |
+
+**Frames** are JSON text messages; `headers` are `[{key, value}]` both ways,
+`id` is the capture id.
+
+```
+server → app   {"type":"req",  "id":121, "method":"POST", "path":"/orders", "query":"a=1",
+                "headers":[{"key":"Host","value":"…"}, …], "body_b64":"aGVsbG8="}
+app → server   {"type":"resp", "id":121, "status":201, "headers":[…], "body_b64":"…",
+                "timings":{"app_ms":…, "connect_ms":…, "wait_ms":…, "download_ms":…, "reused":false}}
+app → server   {"type":"ping", "t":<anything>}     → server echoes {"type":"pong", "t":<same>}
+```
+
+The app's ping is echoed at once and verbatim; the server keeps nothing, so
+the app measures round-trip time on its own clock. Requests are multiplexed
+over the one socket and matched by `id`, so replies may come in any order. A
+request frame can carry 1 MiB of body (about 1.4 MiB as base64): the app must
+raise its WebSocket read limit above that (coder/websocket defaults to 32 KiB).
+Frames from the app are capped at 16 MiB.
+
+**Capturing through a tunnel.** The capture is stored first, then forwarded.
+The rate limit applies before anything is forwarded. The sender gets the app's
+status, headers and body, minus hop-by-hop headers (`Connection` and the headers
+it names, `Keep-Alive`, `Transfer-Encoding`, `Upgrade`, `Te`, `Trailer`,
+`Proxy-*`) and `Content-Length`, plus `X-Ghostman-Capture-Id`; that is
+`responded_via: "tunnel"`, and the app's `timings` object is stored verbatim
+(if it is a JSON object up to 4 KiB; otherwise it is dropped and the reply
+still goes out). The sender gets the configured response instead,
+`responded_via: "tunnel_fallback"`, when:
+
+- no reply arrives within 15 s of forwarding;
+- the tunnel closes before replying (answered at once, not at the deadline);
+- the reply is malformed: not JSON of that shape, a status outside 200–599, an
+  invalid header name or a value with CR/LF, bad base64;
+- the request body is over the 1 MiB stored cap: it is not forwarded at all.
+
+A reply that arrives after its deadline is dropped. The tunnel registry is in
+memory: it assumes one server instance, like the rate limits.
 
 ## Rate limiting
 

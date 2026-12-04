@@ -37,6 +37,7 @@ func newWebhookAPI(t *testing.T, domains []string, captureLimiter *ratelimit.Lim
 		authz:          authz.New(store),
 		hooksDomains:   domains,
 		captureLimiter: captureLimiter,
+		tunnels:        newTunnelHub(slog.New(slog.NewTextHandler(io.Discard, nil))),
 	}
 
 	return teamsFixture{handler: a.routes(), store: store, pool: pool}
