@@ -18,6 +18,10 @@ Updated 2026-12-04: server Tunnels (live webhook forwarding over WebSocket,
 endpoint modes, response snapshots, capture timings). The app side is not
 built yet.
 
+Updated 2026-12-04: app `7dcb93c` implements the tunnel client (live forwarding, modes,
+pause, ping banding, measured timings; "Tunnels" in the UI). Verified end to end against
+a local server at `7177e20` (ws); not yet against the deployed server (wss).
+
 Updated 2026-12-04: app `c6c76f3` applies the Ghostman brand (palette tokens, mark,
 wordmark, bundled Space Grotesk 600, new app icon); app lint, Go + frontend tests and
 `frontend:check` green at that commit.
@@ -107,7 +111,7 @@ Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 - App `TestMemoryBudget` (`internal/scripting`) failed in the full `task test` run but passes alone — timing/load-sensitive.
 - App skips: `internal/engine/multipart_test.go:196` `t.Skip("large upload")` under `-short`; `internal/codegen/roundtrip_test.go:197` `t.Skipf("%s not available")` when curl/node/python/go is missing.
 - App "for now" notes: `internal/codegen/codegen.go:41` "Options are the per-target choices (curl only for now)"; `internal/importer/openapi.go:391` "Ghostman has no cookies yet"; OAuth etc. imported as Inherit — `internal/importer/mapper.go:515`, `openapi.go:914`.
-- Tunnels are server-only so far: the app has no tunnel client, mode switch or timing chips. Its WebSocket read limit must be raised above ~1.4 MiB (a 1 MiB body as base64) — see README "Tunnels".
+- Tunnel client (app `7dcb93c`): one WebSocket per live, non-paused endpoint with a local target (all at once, independent of the UI), backoff 1 s → 30 s + wake retry, read limit 16 MiB; frames replayed via the engine (10 s); 502 with the reason on a local failure, or no frame (fallback) — app: `internal/tunnel/`, `tunnels.go`, `webhook_tunnel` (00015). Known gap: "fallback on local failure" sends no frame, so the sender waits for the server's 15 s deadline (an explicit fallback frame would answer at once). Not yet verified against the deployed server over wss.
 - Tunnel registry is in memory, single-instance only (like the rate limiters); a second instance would answer its captures statically.
 - Server: no TODO/FIXME/"not implemented" in code; the only skip is the `DATABASE_URL`-unset guard (`internal/testdb/testdb.go:101`).
 - Server: sqlc queries never called — `GetAppMeta`, `SetAppMeta` (table `app_meta` has no reader or writer), `GetProjectByID`.
