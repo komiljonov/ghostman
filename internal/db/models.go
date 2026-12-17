@@ -100,6 +100,8 @@ type Project struct {
 	OwnerID   uuid.UUID `json:"owner_id"`
 	SortOrder int32     `json:"sort_order"`
 	CreatedAt time.Time `json:"created_at"`
+	// Last read or write inside the project by anyone (throttled: up to 5 min stale). Admin analytics only.
+	LastActiveAt time.Time `json:"last_active_at"`
 }
 
 type ProjectAccess struct {
@@ -220,6 +222,13 @@ type User struct {
 	PasswordHash string    `json:"password_hash"`
 	Name         string    `json:"name"`
 	CreatedAt    time.Time `json:"created_at"`
+	// Last authenticated API call (throttled: up to 5 min stale). Admin analytics only.
+	LastActiveAt time.Time `json:"last_active_at"`
+}
+
+type UserActivityDay struct {
+	UserID uuid.UUID   `json:"user_id"`
+	Day    pgtype.Date `json:"day"`
 }
 
 type WebhookCapture struct {

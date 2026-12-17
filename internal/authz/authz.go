@@ -73,6 +73,18 @@ type Store interface {
 // Checker performs permission checks against a Store.
 type Checker struct {
 	store Store
+
+	// onProjectAccess, when set, is told about every successful project
+	// access check. Every project-scoped call passes through
+	// RequireProjectAccess, so this is where project activity is observed.
+	onProjectAccess func(ctx context.Context, projectID uuid.UUID)
+}
+
+// OnProjectAccess registers fn to run after every successful project access
+// check, with the project's id. fn must be quick and must not fail the
+// request: it runs inline. Call it before the Checker is shared.
+func (c *Checker) OnProjectAccess(fn func(ctx context.Context, projectID uuid.UUID)) {
+	c.onProjectAccess = fn
 }
 
 // New returns a Checker backed by store.
@@ -149,6 +161,10 @@ func (c *Checker) RequireProjectAccess(ctx context.Context, projectID, userID uu
 			return ProjectAccess{}, ErrNoProjectAccess
 		}
 		return ProjectAccess{}, fmt.Errorf("looking up project access: %w", err)
+	}
+
+	if c.onProjectAccess != nil {
+		c.onProjectAccess(ctx, projectID)
 	}
 
 	return ProjectAccess{

@@ -137,6 +137,15 @@ func (a *api) routes() http.Handler {
 	mux.HandleFunc("GET /api/v1/releases/{version}/download/{os}/{arch}",
 		a.rateLimitByIP(a.releaseDownloadLimiter, a.handleDownloadRelease))
 
+	// Admin dashboard: ADMIN_EMAILS sessions only, everyone else 404. The
+	// page is static; its data comes from the JSON routes below.
+	mux.HandleFunc("GET /dashboard", a.handleDashboard)
+	mux.HandleFunc("GET /dashboard/{$}", a.handleDashboard)
+	mux.HandleFunc("GET /dashboard/{file}", a.handleDashboard)
+	mux.Handle("GET /api/v1/admin/stats", a.requireAdmin(a.handleAdminStats))
+	mux.Handle("GET /api/v1/admin/users", a.requireAdmin(a.handleAdminUsers))
+	mux.Handle("GET /api/v1/admin/projects", a.requireAdmin(a.handleAdminProjects))
+
 	// Catch-all so unknown paths get the JSON error envelope instead of
 	// ServeMux's plain-text 404.
 	mux.HandleFunc("/", a.handleNotFound)

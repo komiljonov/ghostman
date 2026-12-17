@@ -167,6 +167,16 @@ func (h *tunnelHub) lookup(endpointID uuid.UUID) *tunnel {
 	return h.tunnels[endpointID]
 }
 
+// count is the number of connected tunnels. A nil hub has none.
+func (h *tunnelHub) count() int {
+	if h == nil {
+		return 0
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.tunnels)
+}
+
 // connected reports whether the endpoint has a tunnel.
 func (h *tunnelHub) connected(endpointID uuid.UUID) bool {
 	return h.lookup(endpointID) != nil

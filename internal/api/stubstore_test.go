@@ -366,3 +366,39 @@ func (unimplementedTeamStore) GetAppReleaseAssetForDownload(_ context.Context, _
 func (unimplementedTeamStore) YankAppRelease(_ context.Context, _ string) (int64, error) {
 	return 0, errStubbed
 }
+
+func (unimplementedTeamStore) TouchUserActivity(_ context.Context, _ db.TouchUserActivityParams) error {
+	return errStubbed
+}
+
+func (unimplementedTeamStore) TouchProjectActivity(_ context.Context, _ uuid.UUID) error {
+	return errStubbed
+}
+
+func (unimplementedTeamStore) AdminTotals(_ context.Context) (db.AdminTotalsRow, error) {
+	return db.AdminTotalsRow{}, errStubbed
+}
+
+func (unimplementedTeamStore) AdminDailySeries(_ context.Context, _ db.AdminDailySeriesParams) ([]db.AdminDailySeriesRow, error) {
+	return nil, errStubbed
+}
+
+func (unimplementedTeamStore) AdminMonthlySeries(_ context.Context, _ db.AdminMonthlySeriesParams) ([]db.AdminMonthlySeriesRow, error) {
+	return nil, errStubbed
+}
+
+func (unimplementedTeamStore) AdminCountUsers(_ context.Context, _ string) (int64, error) {
+	return 0, errStubbed
+}
+
+func (unimplementedTeamStore) AdminListUsers(_ context.Context, _ db.AdminListUsersParams) ([]db.AdminListUsersRow, error) {
+	return nil, errStubbed
+}
+
+func (unimplementedTeamStore) AdminCountProjects(_ context.Context, _ string) (int64, error) {
+	return 0, errStubbed
+}
+
+func (unimplementedTeamStore) AdminListProjects(_ context.Context, _ db.AdminListProjectsParams) ([]db.AdminListProjectsRow, error) {
+	return nil, errStubbed
+}

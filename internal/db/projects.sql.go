@@ -59,7 +59,7 @@ VALUES (
     $3,
     COALESCE((SELECT max(sort_order) + 1 FROM projects WHERE team_id = $1), 0)
 )
-RETURNING id, team_id, name, owner_id, sort_order, created_at
+RETURNING id, team_id, name, owner_id, sort_order, created_at, last_active_at
 `
 
 type CreateProjectParams struct {
@@ -80,6 +80,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.OwnerID,
 		&i.SortOrder,
 		&i.CreatedAt,
+		&i.LastActiveAt,
 	)
 	return i, err
 }
@@ -96,7 +97,7 @@ func (q *Queries) DeleteProject(ctx context.Context, id uuid.UUID) error {
 }
 
 const getProjectByID = `-- name: GetProjectByID :one
-SELECT id, team_id, name, owner_id, sort_order, created_at
+SELECT id, team_id, name, owner_id, sort_order, created_at, last_active_at
 FROM projects
 WHERE id = $1
 `
@@ -111,13 +112,14 @@ func (q *Queries) GetProjectByID(ctx context.Context, id uuid.UUID) (Project, er
 		&i.OwnerID,
 		&i.SortOrder,
 		&i.CreatedAt,
+		&i.LastActiveAt,
 	)
 	return i, err
 }
 
 const getProjectForUser = `-- name: GetProjectForUser :one
 SELECT
-    projects.id, projects.team_id, projects.name, projects.owner_id, projects.sort_order, projects.created_at,
+    projects.id, projects.team_id, projects.name, projects.owner_id, projects.sort_order, projects.created_at, projects.last_active_at,
     teams.owner_id AS team_owner_id
 FROM projects
 JOIN teams ON teams.id = projects.team_id
@@ -166,13 +168,14 @@ func (q *Queries) GetProjectForUser(ctx context.Context, arg GetProjectForUserPa
 		&i.Project.OwnerID,
 		&i.Project.SortOrder,
 		&i.Project.CreatedAt,
+		&i.Project.LastActiveAt,
 		&i.TeamOwnerID,
 	)
 	return i, err
 }
 
 const listAccessibleProjects = `-- name: ListAccessibleProjects :many
-SELECT projects.id, projects.team_id, projects.name, projects.owner_id, projects.sort_order, projects.created_at
+SELECT projects.id, projects.team_id, projects.name, projects.owner_id, projects.sort_order, projects.created_at, projects.last_active_at
 FROM projects
 JOIN teams ON teams.id = projects.team_id
 JOIN team_members
@@ -219,6 +222,7 @@ func (q *Queries) ListAccessibleProjects(ctx context.Context, arg ListAccessible
 			&i.Project.OwnerID,
 			&i.Project.SortOrder,
 			&i.Project.CreatedAt,
+			&i.Project.LastActiveAt,
 		); err != nil {
 			return nil, err
 		}
@@ -279,7 +283,7 @@ const updateProjectName = `-- name: UpdateProjectName :one
 UPDATE projects
 SET name = $2
 WHERE id = $1
-RETURNING id, team_id, name, owner_id, sort_order, created_at
+RETURNING id, team_id, name, owner_id, sort_order, created_at, last_active_at
 `
 
 type UpdateProjectNameParams struct {
@@ -297,6 +301,7 @@ func (q *Queries) UpdateProjectName(ctx context.Context, arg UpdateProjectNamePa
 		&i.OwnerID,
 		&i.SortOrder,
 		&i.CreatedAt,
+		&i.LastActiveAt,
 	)
 	return i, err
 }

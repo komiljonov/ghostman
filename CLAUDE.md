@@ -23,7 +23,7 @@ The desktop app (Wails + React) lives in a separate repo; this is only the sync/
 - State-changing actions are verb sub-paths on the flat resource: POST /invitations/{id}/accept
 - /me/... is for collections addressed to the current user: GET /me/invitations
 - Never nest deeper than one level
-- Accepted exceptions, deliberate — do not "fix": DELETE /teams/{team_id}/members/{user_id}, PUT /teams/{team_id}/members/{user_id}/access, PUT /teams/{team_id}/projects/order, PUT /folders/order (scope in the body: the parent may be null), PUT /environments/order, PUT /variables/order, PUT /requests/order, PUT /proxies/order, PUT /examples/order (same body-scoped shape), GET /webhooks/{id}/captures/{capture_id} (a capture id only means something within its endpoint), GET /releases/{version}/download/{os}/{arch} (the path is the asset's identity), /admin/releases (release-pipeline routes, RELEASE_TOKEN not sessions)
+- Accepted exceptions, deliberate — do not "fix": DELETE /teams/{team_id}/members/{user_id}, PUT /teams/{team_id}/members/{user_id}/access, PUT /teams/{team_id}/projects/order, PUT /folders/order (scope in the body: the parent may be null), PUT /environments/order, PUT /variables/order, PUT /requests/order, PUT /proxies/order, PUT /examples/order (same body-scoped shape), GET /webhooks/{id}/captures/{capture_id} (a capture id only means something within its endpoint), GET /releases/{version}/download/{os}/{arch} (the path is the asset's identity), /admin/releases (release-pipeline routes, RELEASE_TOKEN not sessions), /admin/stats|users|projects (admin analytics, ADMIN_EMAILS sessions), GET /dashboard (the admin page, outside /api/v1)
 
 ## Status: server v1 API is COMPLETE (steps 1–7c)
 1. users + sessions (auth)
@@ -176,6 +176,22 @@ them; do not widen who can read them.
 - Filenames come from Content-Disposition directly (Part.FileName would
   silently strip a path); separators are refused, not trimmed.
 - Signatures are stored, never verified: the server has no public key.
+
+## Admin dashboard
+- internal/api/admin.go + embedded internal/api/dashboard/ (vanilla JS, SVG
+  charts, CSP script-src 'self'; user text only via textContent).
+- Gate: requireAdmin = requireAuth + email in ADMIN_EMAILS; anyone else gets
+  the catch-all 404, and with ADMIN_EMAILS empty /dashboard is 404 too.
+- Activity (activity.go): requireAuth → touchUser (users.last_active_at +
+  user_activity_days row in ANALYTICS_TZ); authz.RequireProjectAccess success
+  → OnProjectAccess hook → touchProject. Throttled in memory, 5 min per id plus
+  each day change; writes detached from request cancellation, failures logged
+  and never fail the request. nil tracker = off (handler tests).
+- The user list is counts only (owned projects, requests in them, teams) —
+  never a nested project list. Searches are LIKE-escaped (escapeLike).
+- sqlc mis-rewrites named params inside generate_series and data-modifying
+  CTEs: series bounds are computed in Go and passed as dates, and
+  TouchUserActivity uses $1/$2.
 
 ## Rate limiting
 - internal/ratelimit: in-memory token bucket keyed by string. POST /auth/login

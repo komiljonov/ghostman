@@ -60,7 +60,7 @@ func (q *Queries) DeleteSession(ctx context.Context, tokenHash []byte) error {
 }
 
 const getSessionByTokenHash = `-- name: GetSessionByTokenHash :one
-SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.expires_at, users.id, users.email, users.password_hash, users.name, users.created_at
+SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.expires_at, users.id, users.email, users.password_hash, users.name, users.created_at, users.last_active_at
 FROM sessions
 JOIN users ON users.id = sessions.user_id
 WHERE sessions.token_hash = $1
@@ -87,6 +87,7 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (
 		&i.User.PasswordHash,
 		&i.User.Name,
 		&i.User.CreatedAt,
+		&i.User.LastActiveAt,
 	)
 	return i, err
 }

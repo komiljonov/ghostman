@@ -24,6 +24,21 @@ type Store interface {
 	ExampleStore
 	VariableKeyStore
 	ReleaseStore
+	AdminStore
+}
+
+// AdminStore covers the admin dashboard's analytics and the activity
+// tracking that feeds them.
+type AdminStore interface {
+	TouchUserActivity(ctx context.Context, arg db.TouchUserActivityParams) error
+	TouchProjectActivity(ctx context.Context, id uuid.UUID) error
+	AdminTotals(ctx context.Context) (db.AdminTotalsRow, error)
+	AdminDailySeries(ctx context.Context, arg db.AdminDailySeriesParams) ([]db.AdminDailySeriesRow, error)
+	AdminMonthlySeries(ctx context.Context, arg db.AdminMonthlySeriesParams) ([]db.AdminMonthlySeriesRow, error)
+	AdminCountUsers(ctx context.Context, search string) (int64, error)
+	AdminListUsers(ctx context.Context, arg db.AdminListUsersParams) ([]db.AdminListUsersRow, error)
+	AdminCountProjects(ctx context.Context, search string) (int64, error)
+	AdminListProjects(ctx context.Context, arg db.AdminListProjectsParams) ([]db.AdminListProjectsRow, error)
 }
 
 // ReleaseStore covers app releases. PublishAppRelease is transactional.
