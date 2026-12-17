@@ -7,6 +7,11 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
+
+	// The IANA zone database, so ANALYTICS_TZ validates the same on hosts
+	// without one (Windows).
+	_ "time/tzdata"
 
 	"github.com/caarlos0/env/v11"
 )
@@ -45,6 +50,15 @@ type Config struct {
 	// reads still work.
 	ReleasesDir  string `env:"RELEASES_DIR"`
 	ReleaseToken string `env:"RELEASE_TOKEN,unset"`
+
+	// AdminEmails are the accounts allowed into the admin dashboard
+	// (/dashboard and /api/v1/admin/*, except the release routes, which take
+	// RELEASE_TOKEN). Normalised by Load like HOOKS_DOMAINS. Empty: nobody.
+	AdminEmails []string `env:"ADMIN_EMAILS" envSeparator:","`
+
+	// AnalyticsTZ is the IANA time zone that admin analytics bucket days and
+	// months in, e.g. Asia/Tashkent.
+	AnalyticsTZ string `env:"ANALYTICS_TZ" envDefault:"UTC"`
 }
 
 // minReleaseTokenLength keeps RELEASE_TOKEN out of guessing range.
@@ -70,6 +84,13 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.HooksDomains = domains
+
+	emails, err := normalizeAdminEmails(cfg.AdminEmails)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.AdminEmails = emails
+	cfg.AnalyticsTZ = strings.TrimSpace(cfg.AnalyticsTZ)
 
 	cfg.ReleasesDir = strings.TrimSpace(cfg.ReleasesDir)
 	cfg.ReleaseToken = strings.TrimSpace(cfg.ReleaseToken)
@@ -106,7 +127,39 @@ func (c Config) validate() error {
 		return fmt.Errorf("RELEASE_TOKEN is too short: want at least %d characters of random data", minReleaseTokenLength)
 	}
 
+	// "Local" would mean the server's zone, which Postgres does not know by
+	// that name; the empty name is UTC to Go but not to Postgres.
+	if c.AnalyticsTZ == "" || c.AnalyticsTZ == "Local" {
+		return fmt.Errorf("invalid ANALYTICS_TZ %q: want an IANA zone name such as UTC or Asia/Tashkent", c.AnalyticsTZ)
+	}
+	if _, err := time.LoadLocation(c.AnalyticsTZ); err != nil {
+		return fmt.Errorf("invalid ANALYTICS_TZ %q: want an IANA zone name such as UTC or Asia/Tashkent", c.AnalyticsTZ)
+	}
+
 	return nil
+}
+
+// normalizeAdminEmails trims and lowercases each ADMIN_EMAILS entry (stored
+// emails are lowercase), drops empties and repeats, and refuses anything
+// that is not shaped like an address.
+func normalizeAdminEmails(raw []string) ([]string, error) {
+	emails := make([]string, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+
+	for _, entry := range raw {
+		email := strings.ToLower(strings.TrimSpace(entry))
+		if email == "" || seen[email] {
+			continue
+		}
+		at := strings.IndexByte(email, '@')
+		if at < 1 || at == len(email)-1 || strings.ContainsAny(email, " \t\r\n") {
+			return nil, fmt.Errorf("invalid ADMIN_EMAILS entry %q: want an email address", entry)
+		}
+		seen[email] = true
+		emails = append(emails, email)
+	}
+
+	return emails, nil
 }
 
 // normalizeHooksDomains trims and lowercases each HOOKS_DOMAINS entry, drops

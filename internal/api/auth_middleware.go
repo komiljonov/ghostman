@@ -85,6 +85,8 @@ func (a *api) requireAuth(next http.Handler) http.Handler {
 			sessionTokenHash: row.Session.TokenHash,
 		})
 
+		a.activity.touchUser(ctx, row.User.ID)
+
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

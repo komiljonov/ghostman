@@ -52,6 +52,10 @@ one overall deadline per send naming its source, codegen uses it. Verified again
 server with a stalling endpoint and two accounts. Same merge: `task new_release` promotes
 `## Unreleased` in CHANGELOG.md to the version's section when it has none.
 
+Updated 2026-12-17: server admin dashboard (`/dashboard`, `ADMIN_EMAILS` sessions):
+growth analytics, user/project lists with counts, activity tracking (`last_active_at` on
+users + projects, `user_activity_days`). Not deployed yet.
+
 Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 
 ## Implemented
@@ -131,6 +135,7 @@ Evidence paths: `server:` = this repo, `app:` = `../ghostman-app`.
 - Embedded goose migrations auto-run on startup; sqlc queries — server: `internal/db/migrations/`, `internal/db/queries/`
 - Loud-fail test guard: `task test` always sets `DATABASE_URL`; unreachable → `t.Fatal`, unset → skip — server: `internal/testdb/testdb.go:65-101`, `Taskfile.yml:115`
 - Linux build + upload (scp protocol over Go's SSH client, password auth, progress output) — server: `Taskfile.yml` (`build-linux`, `upload`), `cmd/upload/main.go:242`
+- Admin dashboard: `GET /dashboard` (embedded page, strict CSP) + `GET /api/v1/admin/stats|users|projects`, gated by `ADMIN_EMAILS` (others 404); activity = any API use, throttled 5 min/id + day change; days in `ANALYTICS_TZ` — server: `20261217090000_admin_analytics.sql`, `internal/api/admin.go`, `activity.go`, `internal/api/dashboard/`, `internal/db/queries/admin.sql`. DAU/WAU/MAU history starts at deploy (backfill covers `last_active_at` only).
 - App: online-only; unreachable server switches the UI to a retry screen — app: `UnreachableScreen.tsx`, `internal/session`
 
 ## Partial / flagged

@@ -59,6 +59,13 @@ type api struct {
 	// releaseUploadLimit overrides maxReleaseUpload when non-zero (tests).
 	releaseUploadLimit int64
 
+	// Admin dashboard (admin.go). adminEmails is ADMIN_EMAILS as a set;
+	// empty turns the dashboard off. activity records last-active times; nil
+	// records nothing (handler tests).
+	adminEmails map[string]struct{}
+	analyticsTZ string
+	activity    *activityTracker
+
 	// tunnels is the in-memory registry of connected desktop apps, one per
 	// live endpoint. nil means no tunnel is ever connected.
 	tunnels *tunnelHub
@@ -86,6 +93,19 @@ func NewServer(cfg config.Config, logger *slog.Logger, pool *pgxpool.Pool, store
 		releaseAdminLimiter:    ratelimit.PerMinute(releaseAdminPerMinute, releaseAdminBurst),
 		releaseDownloadLimiter: ratelimit.PerMinute(releaseDownloadPerMinute, releaseDownloadBurst),
 	}
+	a.adminEmails = make(map[string]struct{}, len(cfg.AdminEmails))
+	for _, email := range cfg.AdminEmails {
+		a.adminEmails[email] = struct{}{}
+	}
+	a.analyticsTZ = cfg.AnalyticsTZ
+	if tracker, err := newActivityTracker(store, logger, cfg.AnalyticsTZ); err != nil {
+		// Load validated the zone, so this means a broken zone database.
+		logger.Error("activity tracking disabled: loading ANALYTICS_TZ", errorAttr(err))
+	} else {
+		a.activity = tracker
+		a.authz.OnProjectAccess(tracker.touchProject)
+	}
+
 	if cfg.ReleaseToken != "" {
 		hash := sha256.Sum256([]byte(cfg.ReleaseToken))
 		a.releaseTokenHash = hash[:]

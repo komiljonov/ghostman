@@ -10,7 +10,7 @@ import (
 const testDatabaseURL = "postgres://user:pass@localhost:5432/ghostman?sslmode=disable"
 
 // configVars is every variable Load reads.
-var configVars = []string{"DATABASE_URL", "ENV", "PORT", "LOG_LEVEL", "HOOKS_DOMAINS", "RELEASES_DIR", "RELEASE_TOKEN"}
+var configVars = []string{"DATABASE_URL", "ENV", "PORT", "LOG_LEVEL", "HOOKS_DOMAINS", "RELEASES_DIR", "RELEASE_TOKEN", "ADMIN_EMAILS", "ANALYTICS_TZ"}
 
 // clearEnv removes the config variables for the duration of the test, so the
 // results do not depend on the caller's environment. `task test` loads .env, so
@@ -110,6 +110,21 @@ func TestLoadInvalid(t *testing.T) {
 			wantErr: "invalid LOG_LEVEL",
 		},
 		{
+			name:    "unknown analytics time zone",
+			env:     map[string]string{"DATABASE_URL": testDatabaseURL, "ANALYTICS_TZ": "Mars/Olympus"},
+			wantErr: "invalid ANALYTICS_TZ",
+		},
+		{
+			name:    "local analytics time zone",
+			env:     map[string]string{"DATABASE_URL": testDatabaseURL, "ANALYTICS_TZ": "Local"},
+			wantErr: "invalid ANALYTICS_TZ",
+		},
+		{
+			name:    "admin email without a domain",
+			env:     map[string]string{"DATABASE_URL": testDatabaseURL, "ADMIN_EMAILS": "me@"},
+			wantErr: "invalid ADMIN_EMAILS entry",
+		},
+		{
 			name:    "short release token",
 			env:     map[string]string{"DATABASE_URL": testDatabaseURL, "RELEASE_TOKEN": "short"},
 			wantErr: "RELEASE_TOKEN is too short",
@@ -200,5 +215,31 @@ func TestLoadReleases(t *testing.T) {
 	// The secret does not linger in the environment.
 	if _, set := os.LookupEnv("RELEASE_TOKEN"); set {
 		t.Error("RELEASE_TOKEN is still in the environment after Load")
+	}
+}
+
+func TestLoadAdmin(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("DATABASE_URL", testDatabaseURL)
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.AdminEmails) != 0 || cfg.AnalyticsTZ != "UTC" {
+		t.Errorf("defaults: AdminEmails = %q, AnalyticsTZ = %q; want none and UTC", cfg.AdminEmails, cfg.AnalyticsTZ)
+	}
+
+	t.Setenv("ADMIN_EMAILS", " Me@Example.com ,, me@example.com, ops@example.com ")
+	t.Setenv("ANALYTICS_TZ", " Asia/Tashkent ")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(cfg.AdminEmails, ",") != "me@example.com,ops@example.com" {
+		t.Errorf("AdminEmails = %q, want lowercased, trimmed, deduplicated", cfg.AdminEmails)
+	}
+	if cfg.AnalyticsTZ != "Asia/Tashkent" {
+		t.Errorf("AnalyticsTZ = %q", cfg.AnalyticsTZ)
 	}
 }

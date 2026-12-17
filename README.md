@@ -71,6 +71,10 @@ alias for `Invoke-WebRequest`, which takes different flags.
 | GET    | `/api/v1/releases`       | public | App release history, newest first (semver order), yanked ones marked. See [App releases](#app-releases). |
 | GET    | `/api/v1/releases/latest` | public | `?os=&arch=`: the newest non-yanked release with an asset for that platform; `404` when none. |
 | GET    | `/api/v1/releases/{version}/download/{os}/{arch}` | public | The binary: Range, Content-Length, Content-Disposition, ETag = sha256. Rate-limited per IP. |
+| GET    | `/api/v1/admin/stats`     | admin  | Totals, active/new users and projects, daily series (`?days=` 7–365, default 30) and monthly series (`?months=` 3–36, default 12). |
+| GET    | `/api/v1/admin/users`     | admin  | Users with counts only (teams, owned projects, requests in them). `?q=&sort=last_active\|created\|projects\|requests\|email&limit=1–200&offset=` → `{total, limit, offset, sort, users}`. |
+| GET    | `/api/v1/admin/projects`  | admin  | Projects with team, owner, activity and counts. `?q=&sort=last_active\|created\|requests\|name&limit=&offset=`. |
+| GET    | `/dashboard`              | public | The admin dashboard page (static; its data needs an admin session). 404 when `ADMIN_EMAILS` is empty. |
 | POST   | `/api/v1/admin/releases` | release token | Multipart publish: `version`, `notes`, `asset_<os>_<arch>` + `sig_<os>_<arch>`. `201` new version, `200` assets added. |
 | DELETE | `/api/v1/admin/releases/{version}` | release token | Yank: `204`; leaves "latest", stays in the history. |
 | GET    | `/api/v1/meta`           | public | `{hooks_domains: [...]}`: the webhook capture domains, first = default; `[]` = capture off. |
@@ -674,6 +678,31 @@ count); downloads allow 60 a minute after a burst of 30 per IP.
 default 1 MiB would answer `413` before the server sees the request), and
 `proxy_request_buffering off;` so the upload streams straight through.
 
+## Admin dashboard
+
+`https://<api host>/dashboard` is a single page served by the server itself
+(embedded, no third-party scripts, strict CSP). Sign in with a normal Ghostman
+account; only emails listed in `ADMIN_EMAILS` get data. Everyone else, and
+everyone when the list is empty, gets the same 404 as an unknown route from
+`/api/v1/admin/stats|users|projects`. The page keeps its session token in
+`sessionStorage` (gone when the tab closes); signing out ends the session.
+
+It shows total and active users (24 h / 7 d / 30 d), new users, "activated"
+users (own a project that has a request), project activity, daily active and
+weekly active users, registrations and new projects/requests per day, total
+and monthly active users per month, live tunnels, and searchable, sortable
+user and project lists. The user list carries counts only, never project
+names.
+
+**Activity.** "Active" is any API use: an authenticated call stamps
+`users.last_active_at` and records the day in `user_activity_days`; any read or
+write inside a project (every `authz` project access check) stamps
+`projects.last_active_at`. Writes are throttled in memory to one per user or
+project per 5 minutes, plus one at each day change, so the times are up to
+5 minutes stale. Days and months are bucketed in `ANALYTICS_TZ`. The
+migration backfills `last_active_at` from the newest session (users) or newest
+request edit / folder (projects); daily-active history starts at deploy.
+
 ## Scripts
 
 Folders and requests each have a `pre_script` and a `post_script`: JavaScript
@@ -991,6 +1020,8 @@ full documented list.
 | `HOOKS_DOMAINS`     | –       | Webhook capture domains, comma-separated; empty = capture off. |
 | `RELEASES_DIR`      | –       | App release storage; created on startup. Empty = publishing off. |
 | `RELEASE_TOKEN`     | –       | Publish secret, at least 32 characters. Empty = publishing off. |
+| `ADMIN_EMAILS`      | –       | Accounts allowed into `/dashboard`, comma-separated. Empty = dashboard off. |
+| `ANALYTICS_TZ`      | `UTC`   | IANA zone the dashboard buckets days and months in, e.g. `Asia/Tashkent`. |
 | `POSTGRES_USER`     | `ghostman` | Used by docker-compose only.             |
 | `POSTGRES_PASSWORD` | `ghostman` | Used by docker-compose only.             |
 | `POSTGRES_DB`       | `ghostman` | Used by docker-compose only.             |
